@@ -7,6 +7,7 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant import config_entries
+from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
@@ -24,9 +25,11 @@ from .const import (
     CONF_PROTOCOL_VERSION,
     CONF_SCHEMA,
     CONF_SECRET,
+    CONF_SHOW_SIDEBAR_PANEL,
     CONF_USERNAME,
     DEFAULT_COUNTRY_CODE,
     DEFAULT_ENDPOINT,
+    DEFAULT_SHOW_SIDEBAR_PANEL,
     DOMAIN,
     ENDPOINTS,
     MODE_CLOUD,
@@ -274,6 +277,42 @@ class TuyaOEMConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if not raw_mac or not ip:
             return self.async_abort(reason="already_configured")
 
+    @staticmethod
+    @callback
+    def async_get_options_flow(
+        config_entry: config_entries.ConfigEntry,
+    ) -> config_entries.OptionsFlow:
+        """Get the options flow for this handler."""
+        return TuyaOEMOptionsFlow()
+
+
+class TuyaOEMOptionsFlow(config_entries.OptionsFlow):
+    """Handle options flow for DomoLink Tuya OEM."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Manage the options."""
+        if user_input is not None:
+            return self.async_create_entry(title="", data=user_input)
+
+        current = bool(
+            self.config_entry.options.get(
+                CONF_SHOW_SIDEBAR_PANEL,
+                self.config_entry.data.get(
+                    CONF_SHOW_SIDEBAR_PANEL, DEFAULT_SHOW_SIDEBAR_PANEL
+                ),
+            )
+        )
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional(CONF_SHOW_SIDEBAR_PANEL, default=current): bool,
+                }
+            ),
+        )
+
         mac = raw_mac.replace(":", "").replace("-", "").lower()
         _LOGGER.debug("DHCP broadcast received for Tuya device MAC %s -> IP %s", mac, ip)
 
@@ -302,4 +341,40 @@ class TuyaOEMConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     break
 
         return self.async_abort(reason="already_configured")
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(
+        config_entry: config_entries.ConfigEntry,
+    ) -> config_entries.OptionsFlow:
+        """Get the options flow for this handler."""
+        return TuyaOEMOptionsFlow()
+
+
+class TuyaOEMOptionsFlow(config_entries.OptionsFlow):
+    """Handle options flow for DomoLink Tuya OEM."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Manage the options."""
+        if user_input is not None:
+            return self.async_create_entry(title="", data=user_input)
+
+        current = bool(
+            self.config_entry.options.get(
+                CONF_SHOW_SIDEBAR_PANEL,
+                self.config_entry.data.get(
+                    CONF_SHOW_SIDEBAR_PANEL, DEFAULT_SHOW_SIDEBAR_PANEL
+                ),
+            )
+        )
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional(CONF_SHOW_SIDEBAR_PANEL, default=current): bool,
+                }
+            ),
+        )
 

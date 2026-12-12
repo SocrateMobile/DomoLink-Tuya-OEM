@@ -6,7 +6,7 @@ import os
 
 from homeassistant.components import frontend
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
@@ -25,8 +25,10 @@ from .const import (
     CONF_PROTOCOL_VERSION,
     CONF_SCHEMA,
     CONF_SECRET,
+    CONF_SHOW_SIDEBAR_PANEL,
     CONF_USERNAME,
     DEFAULT_COUNTRY_CODE,
+    DEFAULT_SHOW_SIDEBAR_PANEL,
     DOMAIN,
     MODE_LOCAL,
     MODE_MOBILE,
@@ -49,11 +51,11 @@ from .tuya_local import TuyaLocalDevice
 _LOGGER = logging.getLogger(__name__)
 
 
-async def _async_register_frontend_panel(hass: HomeAssistant) -> None:
-    """Register custom DomoLink glassmorphism panel in HA sidebar."""
+async def _async_register_static_path(hass: HomeAssistant) -> None:
+    """Register static path for DomoLink Tuya frontend."""
+    if hass.data.get(DOMAIN, {}).get("static_registered"):
+        return
     frontend_dir = os.path.join(os.path.dirname(__file__), "frontend")
-
-    # Static path config
     if hasattr(hass.http, "async_register_static_paths"):
         from homeassistant.components.http import StaticPathConfig
         await hass.http.async_register_static_paths([
@@ -65,13 +67,30 @@ async def _async_register_frontend_panel(hass: HomeAssistant) -> None:
             frontend_dir,
             cache_headers=False,
         )
+    hass.data.setdefault(DOMAIN, {})["static_registered"] = True
 
+
+@callback
+def async_sync_sidebar_panel(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Register or remove custom DomoLink glassmorphism panel in HA sidebar."""
+    show_panel = bool(
+        entry.options.get(
+            CONF_SHOW_SIDEBAR_PANEL,
+            entry.data.get(CONF_SHOW_SIDEBAR_PANEL, DEFAULT_SHOW_SIDEBAR_PANEL),
+        )
+    )
     try:
         panels = hass.data.get("frontend_panels")
         if isinstance(panels, dict) and PANEL_URL in panels:
             frontend.async_remove_panel(hass, PANEL_URL)
+        elif not show_panel:
+            frontend.async_remove_panel(hass, PANEL_URL)
     except Exception:
         pass
+
+    if not show_panel:
+        hass.data.setdefault(DOMAIN, {})["panel_registered"] = False
+        return
 
     try:
         frontend.async_register_built_in_panel(
@@ -87,9 +106,16 @@ async def _async_register_frontend_panel(hass: HomeAssistant) -> None:
                 }
             },
             require_admin=False,
+            update=True,
         )
+        hass.data.setdefault(DOMAIN, {})["panel_registered"] = True
     except (ValueError, Exception) as e:
         _LOGGER.debug("Panel registration notice: %s", e)
+
+
+async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Sync sidebar panel when entry options change."""
+    async_sync_sidebar_panel(hass, entry)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -101,10 +127,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         register_websocket_handlers(hass)
         hass.data[DOMAIN]["ws_registered"] = True
 
-    # Register frontend panel once
-    if not hass.data[DOMAIN].get("panel_registered"):
-        await _async_register_frontend_panel(hass)
-        hass.data[DOMAIN]["panel_registered"] = True
+    # Register frontend static path & sync sidebar panel
+    await _async_register_static_path(hass)
+    async_sync_sidebar_panel(hass, entry)
+    entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 
     data = entry.data
     mode = data.get(CONF_MODE, MODE_LOCAL)

@@ -165,4 +165,6 @@ PANEL_NAME = "DomoLink Tuya OEM"
 PANEL_TITLE = "DomoLink Tuya"
 PANEL_ICON = "mdi:home-lightning-bolt"
 PANEL_URL = "domolink_tuya"
-VERSION = "2.3.5"
+CONF_SHOW_SIDEBAR_PANEL = "show_sidebar_panel"
+DEFAULT_SHOW_SIDEBAR_PANEL = True
+VERSION = "2.3.6"

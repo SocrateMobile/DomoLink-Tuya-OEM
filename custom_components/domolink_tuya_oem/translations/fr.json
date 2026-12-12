@@ -48,5 +48,15 @@
     "abort": {
       "already_configured": "Cet appareil ou compte est déjà configuré dans Home Assistant."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Options DomoLink Tuya OEM",
+        "data": {
+          "show_sidebar_panel": "Afficher le panneau dans la barre latérale"
+        }
+      }
+    }
   }
 }

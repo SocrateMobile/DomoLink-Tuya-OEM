@@ -6,12 +6,14 @@ from typing import Any
 
 from homeassistant.components.switch import SwitchDeviceClass, SwitchEntity
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
+from . import async_sync_sidebar_panel
+from .const import CONF_SHOW_SIDEBAR_PANEL, DEFAULT_SHOW_SIDEBAR_PANEL, DOMAIN, VERSION
 from .coordinator import TuyaOEMDataCoordinator
 from .dp_registry import classify_device
 
@@ -54,7 +56,7 @@ async def async_setup_entry(
     coordinator: TuyaOEMDataCoordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
     brand_name: str = hass.data[DOMAIN][entry.entry_id]["brand_name"]
 
-    entities: list[TuyaOEMSwitch] = []
+    entities: list[SwitchEntity] = [DomoLinkTuyaSidebarSwitch(entry, brand_name)]
     for dev_id, dev_data in coordinator.data.items():
         dev_type = classify_device(dev_data)
         dps = dev_data.get("dps_status", {})
@@ -102,6 +104,51 @@ async def async_setup_entry(
         entities.extend(device_entities)
 
     async_add_entities(entities)
+
+
+class DomoLinkTuyaSidebarSwitch(SwitchEntity):
+    """Switch to show or hide the DomoLink Tuya sidebar panel."""
+
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_icon = "mdi:dock-left"
+    _attr_name = "Panneau Barre Latérale"
+
+    def __init__(self, entry: ConfigEntry, brand_name: str) -> None:
+        """Initialize sidebar panel switch."""
+        self._entry = entry
+        self._attr_unique_id = f"{entry.entry_id}_show_sidebar_panel"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)},
+            name=f"DomoLink Tuya ({brand_name})",
+            manufacturer="SocrateMobile",
+            model="DomoLink Tuya OEM Hub",
+            sw_version=VERSION,
+        )
+
+    @property
+    def is_on(self) -> bool:
+        """Return True if the sidebar panel is enabled."""
+        return bool(
+            self._entry.options.get(
+                CONF_SHOW_SIDEBAR_PANEL,
+                self._entry.data.get(CONF_SHOW_SIDEBAR_PANEL, DEFAULT_SHOW_SIDEBAR_PANEL),
+            )
+        )
+
+    async def _async_set_sidebar(self, enabled: bool) -> None:
+        new_options = {**self._entry.options, CONF_SHOW_SIDEBAR_PANEL: enabled}
+        self.hass.config_entries.async_update_entry(self._entry, options=new_options)
+        async_sync_sidebar_panel(self.hass, self._entry)
+        self.async_write_ha_state()
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Show the sidebar panel."""
+        await self._async_set_sidebar(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Hide the sidebar panel."""
+        await self._async_set_sidebar(False)
 
 
 class TuyaOEMSwitch(CoordinatorEntity[TuyaOEMDataCoordinator], SwitchEntity):
