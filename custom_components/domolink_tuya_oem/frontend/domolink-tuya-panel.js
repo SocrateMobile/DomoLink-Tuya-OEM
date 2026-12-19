@@ -866,9 +866,44 @@ class DomolinkTuyaPanel extends HTMLElement {
           border-bottom: 1px solid rgba(255, 255, 255, 0.05);
           vertical-align: middle;
         }
+        .ha-mobile-bar {
+          display: none;
+          align-items: center;
+          gap: 12px;
+          margin-bottom: 14px;
+          padding: 10px 14px;
+          border-radius: 12px;
+          background: rgba(255, 255, 255, 0.04);
+          border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .ha-menu-btn {
+          background: rgba(255, 255, 255, 0.08);
+          border: 1px solid rgba(255, 255, 255, 0.16);
+          color: #f0f6fc;
+          font-size: 22px;
+          line-height: 1;
+          padding: 8px 12px;
+          border-radius: 10px;
+          cursor: pointer;
+        }
+        .ha-mobile-title {
+          font-size: 17px;
+          font-weight: 700;
+          color: #f0f6fc;
+        }
+        @media (max-width: 870px) {
+          .ha-mobile-bar {
+            display: flex;
+          }
+        }
       </style>
 
       <div class="toast-bar"></div>
+
+      <div class="ha-mobile-bar">
+        <button class="ha-menu-btn" id="btn-ha-menu" aria-label="Menu Home Assistant">☰</button>
+        <span class="ha-mobile-title">DomoLink Tuya</span>
+      </div>
 
       <!-- Header -->
       <header>
@@ -1179,8 +1214,8 @@ class DomolinkTuyaPanel extends HTMLElement {
 
       return `
         <div class="camera-preview-box">
-          <img src="${previewSrc}" class="camera-img" alt="${this._escapeHtml(dev.name)}" onerror="this.onerror=null;this.src='${dev.icon_url || ''}';" />
-          <button class="live-stream-btn" data-live-cam="${dev.id}">▶ FLUX DIRECT</button>
+          <img src="${this._escapeHtml(previewSrc)}" class="camera-img" alt="${this._escapeHtml(dev.name)}" data-fallback-src="${this._escapeHtml(dev.icon_url || "")}" />
+          <button class="live-stream-btn" data-live-cam="${this._escapeHtml(dev.id)}">▶ FLUX DIRECT</button>
         </div>
         <div class="control-row">
           <span class="control-label">Mode privé (veille)</span>
@@ -1360,7 +1395,7 @@ class DomolinkTuyaPanel extends HTMLElement {
                     <input type="text" class="form-input input-rtsp" style="width: 130px;" value="${this._escapeHtml(dev.rtsp_url || dev.linked_camera_entity_id || "")}" placeholder="rtsp:// ou camera.xxx" />
                   </td>
                   <td>
-                    <span style="font-family: monospace; font-size: 11px; color: #8b949e;">${dev.local_key ? dev.local_key.substring(0, 8) + "..." : "Non extraite"}</span>
+                    <span style="font-family: monospace; font-size: 11px; color: #8b949e;">${this._escapeHtml(dev.masked_local_key || (dev.has_local_key ? "••••" : "Non extraite"))}</span>
                   </td>
                   <td>
                     <button class="btn-action btn-save-device-meta" data-dev-id="${dev.id}">💾 Sauvegarder</button>
@@ -1376,6 +1411,24 @@ class DomolinkTuyaPanel extends HTMLElement {
 
   _bindEvents() {
     const root = this.shadowRoot;
+
+    // Mobile HA sidebar toggle
+    const menuBtn = root.querySelector("#btn-ha-menu");
+    if (menuBtn) {
+      menuBtn.onclick = () => {
+        this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true }));
+      };
+    }
+
+    // Safe camera image fallback without inline onerror attribute
+    root.querySelectorAll("img.camera-img[data-fallback-src]").forEach((img) => {
+      img.addEventListener("error", () => {
+        const fb = img.getAttribute("data-fallback-src");
+        if (fb && img.getAttribute("src") !== fb) {
+          img.setAttribute("src", fb);
+        }
+      }, { once: true });
+    });
 
     // Tab Navigation
     const tabDevices = root.querySelector("#tab-devices");
@@ -1627,7 +1680,7 @@ class DomolinkTuyaPanel extends HTMLElement {
       lan_active: dev.lan_active,
       lan_method: dev.lan_method,
       ip: dev.ip,
-      masked_local_key: dev.local_key ? dev.local_key.substring(0, 4) + "..." + dev.local_key.substring(dev.local_key.length - 4) : "",
+      masked_local_key: dev.masked_local_key || "",
       parsed_dps: dev.parsed_dps,
       raw_dps: dev.raw_dps,
       export_date: new Date().toISOString(),

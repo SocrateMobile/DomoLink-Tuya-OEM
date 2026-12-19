@@ -43,6 +43,7 @@ from .tuya_api import (
     TuyaOEMClient,
     TuyaOEMError,
     TuyaOEMMobileClient,
+    is_private_lan_ip,
 )
 from .tuya_local import TuyaLocalDevice, async_discover_devices
 
@@ -153,6 +154,8 @@ class TuyaOEMConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         if user_input is not None:
             dev_id = user_input[CONF_DEVICE_ID]
+            if dev_id == "manual":
+                return await self.async_step_local_manual()
             dev_info = self._discovered_devices.get(dev_id, {})
             ip = dev_info.get("ip", user_input.get(CONF_IP_ADDRESS, ""))
             version = dev_info.get("version", "3.3")
@@ -211,6 +214,61 @@ class TuyaOEMConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             errors=errors,
             description_placeholders={"count": str(len(self._discovered_devices))},
         )
+
+    async def async_step_local_manual(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        """Handle manual Local LAN device entry when UDP discovery finds nothing."""
+        errors: dict[str, str] = {}
+
+        if user_input is not None:
+            dev_id = user_input[CONF_DEVICE_ID].strip()
+            ip = user_input[CONF_IP_ADDRESS].strip()
+            local_key = user_input[CONF_LOCAL_KEY].strip()
+            version = str(user_input.get(CONF_PROTOCOL_VERSION, "3.3"))
+            brand = user_input.get(CONF_BRAND, "thanks")
+            dev_name = user_input.get(CONF_DEVICE_NAME, f"Appareil {ip}").strip()
+
+            if not dev_id or not local_key or not is_private_lan_ip(ip):
+                errors["base"] = "cannot_connect"
+            else:
+                test_dev = TuyaLocalDevice(device_id=dev_id, ip=ip, local_key=local_key, version=version)
+                try:
+                    await test_dev.async_poll_status()
+                except Exception as err:
+                    _LOGGER.warning("Could not poll manual device locally: %s", err)
+
+                unique_id = f"local_{dev_id}"
+                await self.async_set_unique_id(unique_id)
+                self._abort_if_unique_id_configured()
+
+                profile = OEM_PROFILES.get(brand, {})
+                brand_name = profile.get("name", brand.upper())
+                title = f"{dev_name} ({brand_name})"
+
+                return self.async_create_entry(
+                    title=title,
+                    data={
+                        CONF_MODE: MODE_LOCAL,
+                        CONF_BRAND: brand,
+                        CONF_DEVICE_ID: dev_id,
+                        CONF_IP_ADDRESS: ip,
+                        CONF_LOCAL_KEY: local_key,
+                        CONF_PROTOCOL_VERSION: version,
+                        CONF_DEVICE_NAME: dev_name,
+                    },
+                )
+
+        brand_options = {key: profile["name"] for key, profile in OEM_PROFILES.items()}
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_DEVICE_ID): str,
+                vol.Required(CONF_IP_ADDRESS): str,
+                vol.Required(CONF_LOCAL_KEY): str,
+                vol.Optional(CONF_PROTOCOL_VERSION, default="3.3"): vol.In(["3.1", "3.3", "3.4", "3.5"]),
+                vol.Required(CONF_DEVICE_NAME, default="Mon Appareil Tuya"): str,
+                vol.Required(CONF_BRAND, default="smartlife"): vol.In(brand_options),
+            }
+        )
+        return self.async_show_form(step_id="local_manual", data_schema=schema, errors=errors)
 
     async def async_step_cloud(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         """Handle Cloud Tuya developer credentials."""
@@ -276,42 +334,6 @@ class TuyaOEMConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         ip = getattr(discovery_info, "ip", "")
         if not raw_mac or not ip:
             return self.async_abort(reason="already_configured")
-
-    @staticmethod
-    @callback
-    def async_get_options_flow(
-        config_entry: config_entries.ConfigEntry,
-    ) -> config_entries.OptionsFlow:
-        """Get the options flow for this handler."""
-        return TuyaOEMOptionsFlow()
-
-
-class TuyaOEMOptionsFlow(config_entries.OptionsFlow):
-    """Handle options flow for DomoLink Tuya OEM."""
-
-    async def async_step_init(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        """Manage the options."""
-        if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
-
-        current = bool(
-            self.config_entry.options.get(
-                CONF_SHOW_SIDEBAR_PANEL,
-                self.config_entry.data.get(
-                    CONF_SHOW_SIDEBAR_PANEL, DEFAULT_SHOW_SIDEBAR_PANEL
-                ),
-            )
-        )
-        return self.async_show_form(
-            step_id="init",
-            data_schema=vol.Schema(
-                {
-                    vol.Optional(CONF_SHOW_SIDEBAR_PANEL, default=current): bool,
-                }
-            ),
-        )
 
         mac = raw_mac.replace(":", "").replace("-", "").lower()
         _LOGGER.debug("DHCP broadcast received for Tuya device MAC %s -> IP %s", mac, ip)

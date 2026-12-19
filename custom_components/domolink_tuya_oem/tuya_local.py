@@ -191,6 +191,8 @@ class TuyaLocalDevice:
         self.dps: dict[str, Any] = {}
         self._push_thread: threading.Thread | None = None
         self._push_running = False
+        self._io_lock = threading.Lock()
+        self._version_verified = False
 
         # Tinytuya Device initialization for 3.1, 3.2, 3.3, 3.4, and 3.5
         self._tt_dev: Any = None
@@ -334,15 +336,16 @@ class TuyaLocalDevice:
 
         if self._tt_dev is not None:
             def _send_tt() -> bool:
-                try:
-                    res = self._tt_dev.set_multiple_values(dps_update)
-                    if isinstance(res, dict) and "Error" in res:
-                        _LOGGER.debug("tinytuya send noticed error on %s, trying native: %s", self.ip, res.get("Error"))
+                with self._io_lock:
+                    try:
+                        res = self._tt_dev.set_multiple_values(dps_update)
+                        if isinstance(res, dict) and "Error" in res:
+                            _LOGGER.debug("tinytuya send noticed error on %s, trying native: %s", self.ip, res.get("Error"))
+                            return self._send_native(dps_update)
+                        self.dps.update(dps_update)
+                        return True
+                    except Exception:
                         return self._send_native(dps_update)
-                    self.dps.update(dps_update)
-                    return True
-                except Exception:
-                    return self._send_native(dps_update)
 
             return await loop.run_in_executor(None, _send_tt)
 
@@ -370,8 +373,9 @@ class TuyaLocalDevice:
             resp = s.recv(2048)
 
             parsed = self._decrypt_payload(resp)
-            if parsed and "dps" in parsed and isinstance(parsed["dps"], dict):
+            if parsed and "dps" in parsed and isinstance(parsed["dps"], dict) and parsed["dps"]:
                 self.dps.update(parsed["dps"])
+                return dict(parsed["dps"])
         except Exception as err:
             _LOGGER.debug("Local poll error on %s: %s", self.ip, err)
         finally:
@@ -380,7 +384,7 @@ class TuyaLocalDevice:
                     s.close()
                 except Exception:
                     pass
-        return self.dps
+        return {}
 
     async def async_poll_status(self) -> dict[str, Any]:
         """Poll DPS status from device over local TCP (tinytuya 3.1-3.5 + native fallback)."""
@@ -388,28 +392,30 @@ class TuyaLocalDevice:
 
         if self._tt_dev is not None:
             def _poll_tt() -> dict[str, Any]:
-                # Try preferred protocol version first, then fallback across 3.3, 3.1, 3.4
-                versions_to_try: list[float] = []
-                try:
-                    versions_to_try.append(float(self.version))
-                except ValueError:
-                    pass
-                for v in (3.3, 3.1, 3.4, 3.5):
-                    if v not in versions_to_try:
-                        versions_to_try.append(v)
-
-                for v in versions_to_try:
+                with self._io_lock:
+                    versions_to_try: list[float] = []
                     try:
-                        self._tt_dev.set_version(v)
-                        res = self._tt_dev.status()
-                        if isinstance(res, dict) and "dps" in res and isinstance(res["dps"], dict) and res["dps"]:
-                            self.version = str(v)
-                            self.dps.update(res["dps"])
-                            return self.dps
-                    except Exception:
-                        continue
+                        versions_to_try.append(float(self.version))
+                    except ValueError:
+                        pass
+                    if not self._version_verified:
+                        for v in (3.3, 3.1, 3.4, 3.5):
+                            if v not in versions_to_try:
+                                versions_to_try.append(v)
 
-                return self._poll_native()
+                    for v in versions_to_try:
+                        try:
+                            self._tt_dev.set_version(v)
+                            res = self._tt_dev.status()
+                            if isinstance(res, dict) and "dps" in res and isinstance(res["dps"], dict) and res["dps"]:
+                                self.version = str(v)
+                                self._version_verified = True
+                                self.dps.update(res["dps"])
+                                return dict(res["dps"])
+                        except Exception:
+                            continue
+
+                    return self._poll_native()
 
             return await loop.run_in_executor(None, _poll_tt)
 
@@ -436,10 +442,11 @@ class TuyaLocalDevice:
         """Stop real-time push listener and close socket."""
         self._push_running = False
         if self._tt_dev is not None:
-            try:
-                self._tt_dev.close()
-            except Exception:
-                pass
+            with self._io_lock:
+                try:
+                    self._tt_dev.close()
+                except Exception:
+                    pass
         if self._push_thread and self._push_thread.is_alive():
             self._push_thread.join(timeout=0.5)
             self._push_thread = None
@@ -456,19 +463,26 @@ class TuyaLocalDevice:
         """Worker loop reading pushed packets from device over persistent connection."""
         if not self._tt_dev:
             return
-        try:
-            self._tt_dev.set_socketPersistent(True)
-        except Exception:
-            pass
+        with self._io_lock:
+            try:
+                self._tt_dev.set_socketTimeout(0.5)
+                self._tt_dev.set_socketPersistent(True)
+            except Exception:
+                pass
 
         while self._push_running:
+            if not self._io_lock.acquire(timeout=0.2):
+                continue
             try:
                 msg = self._tt_dev.receive()
                 if isinstance(msg, dict) and "dps" in msg and isinstance(msg["dps"], dict) and msg["dps"]:
                     self.dps.update(msg["dps"])
                     loop.call_soon_threadsafe(callback, msg["dps"])
             except Exception:
-                time.sleep(1.0)
+                time.sleep(0.5)
+            finally:
+                self._io_lock.release()
+            time.sleep(0.05)
 
 
 class TuyaLocalDiscoveryListener:

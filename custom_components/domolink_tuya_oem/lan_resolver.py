@@ -92,10 +92,12 @@ class LanResolver:
         self._last_attempt: dict[str, float] = {}
         self._resolution_methods: dict[str, str] = {}  # "udp", "arp", "scan", "manual"
         self._last_verified: dict[str, float] = {}
+        self._resolve_lock = asyncio.Lock()
+        self._last_scan_ts: float = 0.0
 
     def get_device_lan_info(self, device_id: str) -> dict[str, Any]:
         """Return diagnostic LAN status for a device."""
-        dev = self.coordinator.devices.get(device_id) or self.coordinator.data.get(device_id) or {}
+        dev = self.coordinator.devices.get(device_id) or (self.coordinator.data or {}).get(device_id) or {}
         ip = dev.get("ip") or ""
         lan_active = bool(dev.get("lan_active", False))
         return {
@@ -203,6 +205,18 @@ class LanResolver:
 
     async def async_resolve_missing_ips(self, force: bool = False) -> int:
         """Run multi-stage resolution for all devices currently missing a verified LAN IP."""
+        if self._resolve_lock.locked():
+            return 0
+        now = time.time()
+        if not force and self._last_scan_ts > 0 and (now - self._last_scan_ts) < 300:
+            return 0
+
+        async with self._resolve_lock:
+            self._last_scan_ts = time.time()
+            return await self._async_resolve_missing_ips_locked(force=force)
+
+    async def _async_resolve_missing_ips_locked(self, force: bool = False) -> int:
+        """Internal locked implementation of multi-stage LAN IP resolution."""
         devices = self.coordinator.devices or self.coordinator.data or {}
         missing_devs: list[dict[str, Any]] = []
 

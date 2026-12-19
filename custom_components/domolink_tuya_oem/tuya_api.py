@@ -415,13 +415,16 @@ class TuyaOEMMobileClient:
             combined = f"{err_msg} {cause_str}"
             if (
                 "ILLEGAL_CLIENT_ID" in combined
+                or "SING_VALIDATE_FALED" in combined
+                or "SIGN_VALIDATE_FAILED" in combined
                 or "TuyaMobileProfileExpired" in str(type(err))
                 or "Invalid client" in combined
             ):
-                _LOGGER.warning("Accès API mobile verrouillé pour %s (%s): %s", self.brand_key, profile_data.get("name"), err)
+                brand_label = profile_data.get("name", self.brand_key)
+                _LOGGER.warning("Accès API mobile verrouillé pour %s (%s): %s", self.brand_key, brand_label, err)
                 raise TuyaOEMBrandRestrictedError(
-                    f"L'accès mobile direct pour {profile_data.get('name', self.brand_key)} est verrouillé par Tuya. "
-                    "Conseil : Vos appareils Lidl Silvercrest sont 100% compatibles Tuya et peuvent être appairés directement dans Smart Life ou Tuya Smart pour être synchronisés automatiquement."
+                    f"L'accès mobile direct pour {brand_label} est verrouillé par Tuya (signature OEM refusée). "
+                    f"Conseil : Vos appareils {brand_label} sont compatibles Tuya et peuvent être appairés dans Smart Life ou Tuya Smart pour être synchronisés automatiquement, ou ajoutés en mode Cloud Developer / Local LAN."
                 ) from err
             _LOGGER.error("Erreur passerelle mobile Tuya: %s", err)
             raise TuyaOEMError(f"Erreur passerelle mobile: {err}") from err

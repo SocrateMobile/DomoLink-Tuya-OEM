@@ -28,6 +28,18 @@
           "brand": "Marque / Application d'origine"
         }
       },
+      "local_manual": {
+        "title": "Saisie manuelle Local LAN",
+        "description": "Renseignez les identifiants locaux de votre appareil Tuya / OEM sur le réseau Wi-Fi.",
+        "data": {
+          "device_id": "Device ID Tuya",
+          "ip_address": "Adresse IP locale (ex: 192.168.1.50)",
+          "local_key": "Clé locale (local_key - 16 caractères)",
+          "protocol_version": "Version du protocole Tuya",
+          "device_name": "Nom personnalisé de l'appareil",
+          "brand": "Marque / Application d'origine"
+        }
+      },
       "cloud": {
         "title": "Mode Cloud Tuya Developer (iot.tuya.com)",
         "description": "Renseignez vos clés de projet Tuya IoT Developer.",
@@ -42,7 +54,7 @@
     "error": {
       "cannot_connect": "Échec de connexion réseau.",
       "invalid_auth": "Identifiants invalides.",
-      "brand_restricted": "L'accès API direct pour cette marque est verrouillé par Tuya. Conseil : Vos équipements (Lidl Silvercrest...) sont 100% compatibles Tuya et peuvent être appairés directement dans Smart Life ou Tuya Smart pour être reconnus immédiatement.",
+      "brand_restricted": "L'accès API mobile direct pour cette marque OEM est verrouillé par Tuya (signature OEM refusée). Conseil : Vos équipements (Konyks, Lidl, Action...) sont compatibles Tuya et peuvent être appairés dans Smart Life ou Tuya Smart, ou configurés en mode Cloud Developer / Local LAN.",
       "unknown": "Une erreur inattendue est survenue."
     },
     "abort": {

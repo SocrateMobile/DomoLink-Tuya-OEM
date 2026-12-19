@@ -8,23 +8,33 @@ try:
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant
 except ImportError:
-    def async_redact_data(data: dict[str, Any], to_redact: set[str]) -> dict[str, Any]:
-        """Fallback redactor when running outside HA."""
-        return {k: ("***REDACTED***" if k in to_redact else v) for k, v in data.items()}
+    def async_redact_data(data: Any, to_redact: set[str]) -> Any:
+        """Fallback recursive redactor when running outside HA."""
+        if isinstance(data, dict):
+            return {
+                k: ("***REDACTED***" if k in to_redact else async_redact_data(v, to_redact))
+                for k, v in data.items()
+            }
+        if isinstance(data, list):
+            return [async_redact_data(item, to_redact) for item in data]
+        return data
     ConfigEntry = Any  # type: ignore[misc,assignment]
     HomeAssistant = Any  # type: ignore[misc,assignment]
 
 try:
-    from .const import CONF_PASSWORD, CONF_SECRET, DOMAIN
+    from .const import CONF_CLIENT_ID, CONF_PASSWORD, CONF_SECRET, CONF_USERNAME, DOMAIN
     from .coordinator import TuyaOEMDataCoordinator
 except (ImportError, ValueError):
-    from const import CONF_PASSWORD, CONF_SECRET, DOMAIN
+    from const import CONF_CLIENT_ID, CONF_PASSWORD, CONF_SECRET, CONF_USERNAME, DOMAIN
     TuyaOEMDataCoordinator = Any  # type: ignore[misc,assignment]
 
 TO_REDACT = {
     CONF_PASSWORD,
     CONF_SECRET,
+    CONF_USERNAME,
+    CONF_CLIENT_ID,
     "local_key",
+    "rtsp_url",
     "access_token",
     "refresh_token",
     "sid",
@@ -41,7 +51,7 @@ async def async_get_config_entry_diagnostics(
 
     devices_data: dict[str, Any] = {}
     lan_info_data: dict[str, Any] = {}
-    if coordinator:
+    if coordinator and coordinator.data:
         devices_data = {
             dev_id: {
                 "name": dev.get("name"),

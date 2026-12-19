@@ -8,13 +8,14 @@ import re
 from typing import Any
 
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
 from .dp_registry import parse_device_capabilities
 from .lan_resolver import LanResolver
-from .tuya_api import TuyaOEMClient, TuyaOEMError, TuyaOEMMobileClient, is_private_lan_ip
+from .tuya_api import TuyaOEMAuthError, TuyaOEMClient, TuyaOEMError, TuyaOEMMobileClient, is_private_lan_ip
 from .tuya_local import TuyaLocalDevice, TuyaLocalDiscoveryListener, async_discover_devices
 
 _LOGGER = logging.getLogger(__name__)
@@ -48,9 +49,17 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
         self.device_meta = device_meta or {}
         self.devices: dict[str, dict[str, Any]] = {}
         self.local_devices: dict[str, TuyaLocalDevice] = {}
-        self._store = Store[dict[str, Any]](hass, STORAGE_VERSION, STORAGE_KEY)
-        self.overrides: dict[str, Any] = {}
-        self._overrides_loaded = False
+        domain_bucket = hass.data.setdefault(DOMAIN, {}) if hass and isinstance(getattr(hass, "data", None), dict) else {}
+        if "overrides_store" not in domain_bucket:
+            domain_bucket["overrides_store"] = Store[dict[str, Any]](hass, STORAGE_VERSION, STORAGE_KEY)
+            domain_bucket["overrides_cache"] = {}
+            domain_bucket["overrides_loaded"] = False
+            domain_bucket["overrides_lock"] = asyncio.Lock()
+        self._domain_bucket = domain_bucket
+        self._store = domain_bucket["overrides_store"]
+        self.overrides: dict[str, Any] = domain_bucket["overrides_cache"]
+        self._overrides_loaded = bool(domain_bucket["overrides_loaded"])
+        self._overrides_lock: asyncio.Lock = domain_bucket["overrides_lock"]
         self.lan_resolver = LanResolver(self)
 
         if local_device:
@@ -58,7 +67,7 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
 
     def _handle_local_device_discovered(self, dev_id: str, ip: str, version: str) -> None:
         """Handle device detected via UDP broadcast and automatically bind local LAN."""
-        dev = self.devices.get(dev_id) or self.data.get(dev_id)
+        dev = self.devices.get(dev_id) or (self.data or {}).get(dev_id)
         if not dev:
             return
         local_key = dev.get("local_key")
@@ -94,11 +103,16 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
             _LOGGER.debug("Auto bind LAN scan notice: %s", e)
 
     async def _async_ensure_overrides(self) -> None:
-        """Load persistent user overrides from disk."""
-        if not self._overrides_loaded:
-            loaded = await self._store.async_load()
-            if isinstance(loaded, dict):
-                self.overrides = loaded
+        """Load persistent user overrides from disk (shared across entries)."""
+        if self._overrides_loaded or self._domain_bucket.get("overrides_loaded"):
+            self._overrides_loaded = True
+            return
+        async with self._overrides_lock:
+            if not self._domain_bucket.get("overrides_loaded"):
+                loaded = await self._store.async_load()
+                if isinstance(loaded, dict):
+                    self.overrides.update(loaded)
+                self._domain_bucket["overrides_loaded"] = True
             self._overrides_loaded = True
 
     def find_linked_camera_entity(self, device_id: str, dev_name: str) -> str | None:
@@ -133,11 +147,12 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
     async def async_save_device_override(self, device_id: str, new_overrides: dict[str, Any]) -> None:
         """Save user customization (renaming, forced type, manual IP, RTSP URL) to persistent store."""
         await self._async_ensure_overrides()
-        current = self.overrides.setdefault(device_id, {})
-        current.update(new_overrides)
-        await self._store.async_save(self.overrides)
+        async with self._overrides_lock:
+            current = self.overrides.setdefault(device_id, {})
+            current.update(new_overrides)
+            await self._store.async_save(self.overrides)
         # Apply immediately
-        if device_id in self.data:
+        if self.data and device_id in self.data:
             if "ip" in new_overrides:
                 self.data[device_id]["ip"] = new_overrides["ip"]
             if "rtsp_url" in new_overrides:
@@ -284,6 +299,8 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
                         self.hass.async_create_task(self.lan_resolver.async_resolve_missing_ips())
 
                 return devices_map
+            except TuyaOEMAuthError as err:
+                raise ConfigEntryAuthFailed(f"Authentification mobile expirée pour {self.brand_name}: {err}") from err
             except Exception as err:
                 raise UpdateFailed(f"Erreur de communication mobile {self.brand_name}: {err}") from err
 
@@ -292,17 +309,29 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
             try:
                 device_list = await self.client.get_devices()
                 devices_map: dict[str, dict[str, Any]] = {}
+                valid_devs = [
+                    (dev.get("id") or dev.get("devId") or dev.get("device_id"), dev)
+                    for dev in device_list
+                ]
+                valid_devs = [(did, d) for did, d in valid_devs if did]
 
-                for dev in device_list:
-                    dev_id = dev.get("id") or dev.get("devId") or dev.get("device_id")
-                    if not dev_id:
-                        continue
+                sem = asyncio.Semaphore(8)
 
-                    status_list = await self.client.get_device_status(dev_id)
+                async def _fetch_status(d_id: str) -> list[dict[str, Any]]:
+                    async with sem:
+                        return await self.client.get_device_status(d_id)  # type: ignore[union-attr]
+
+                status_results = await asyncio.gather(
+                    *[_fetch_status(d_id) for d_id, _ in valid_devs],
+                    return_exceptions=True,
+                )
+
+                for (dev_id, dev), status_list in zip(valid_devs, status_results):
                     status_dict: dict[str, Any] = {}
-                    for item in status_list:
-                        if isinstance(item, dict) and "code" in item:
-                            status_dict[item["code"]] = item.get("value")
+                    if isinstance(status_list, list):
+                        for item in status_list:
+                            if isinstance(item, dict) and "code" in item:
+                                status_dict[item["code"]] = item.get("value")
 
                     dev["dps_status"] = status_dict
                     dev["lan_active"] = False
@@ -328,6 +357,8 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
                         self.hass.async_create_task(self.lan_resolver.async_resolve_missing_ips())
 
                 return devices_map
+            except TuyaOEMAuthError as err:
+                raise ConfigEntryAuthFailed(f"Authentification Cloud expirée pour {self.brand_name}: {err}") from err
             except TuyaOEMError as err:
                 raise UpdateFailed(f"Erreur de communication avec le Cloud Tuya {self.brand_name}: {err}") from err
 
@@ -340,7 +371,7 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
             try:
                 success = await self.local_devices[device_id].async_send_command(commands)
                 if success:
-                    if device_id in self.data:
+                    if self.data and device_id in self.data:
                         dps = self.data[device_id].setdefault("dps_status", {})
                         for cmd in commands:
                             dps[str(cmd["code"])] = cmd["value"]
@@ -352,7 +383,7 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
         # 2. Try mobile client fallback
         if self.mobile_client:
             success = await self.mobile_client.send_command(device_id, commands)
-            if success and device_id in self.data:
+            if success and self.data and device_id in self.data:
                 dps = self.data[device_id].setdefault("dps_status", {})
                 for cmd in commands:
                     dps[str(cmd["code"])] = cmd["value"]
@@ -362,7 +393,7 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
         # 3. Try developer cloud client fallback
         if self.client:
             success = await self.client.send_command(device_id, commands)
-            if success and device_id in self.data:
+            if success and self.data and device_id in self.data:
                 dps = self.data[device_id].setdefault("dps_status", {})
                 for cmd in commands:
                     dps[str(cmd["code"])] = cmd["value"]
@@ -373,7 +404,7 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
 
     async def async_get_camera_stream(self, device_id: str) -> str | None:
         """Get live RTSP/HLS URL for a camera."""
-        dev = self.data.get(device_id, {})
+        dev = (self.data or {}).get(device_id, {})
         overrides = self.overrides.get(device_id, {})
 
         # 1. User manual RTSP URL override

@@ -73,12 +73,24 @@ async def _async_register_static_path(hass: HomeAssistant) -> None:
 @callback
 def async_sync_sidebar_panel(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Register or remove custom DomoLink glassmorphism panel in HA sidebar."""
-    show_panel = bool(
-        entry.options.get(
-            CONF_SHOW_SIDEBAR_PANEL,
-            entry.data.get(CONF_SHOW_SIDEBAR_PANEL, DEFAULT_SHOW_SIDEBAR_PANEL),
+    entries = hass.config_entries.async_entries(DOMAIN)
+    if entries:
+        show_panel = any(
+            bool(
+                e.options.get(
+                    CONF_SHOW_SIDEBAR_PANEL,
+                    e.data.get(CONF_SHOW_SIDEBAR_PANEL, DEFAULT_SHOW_SIDEBAR_PANEL),
+                )
+            )
+            for e in entries
         )
-    )
+    else:
+        show_panel = bool(
+            entry.options.get(
+                CONF_SHOW_SIDEBAR_PANEL,
+                entry.data.get(CONF_SHOW_SIDEBAR_PANEL, DEFAULT_SHOW_SIDEBAR_PANEL),
+            )
+        )
     try:
         panels = hass.data.get("frontend_panels")
         if isinstance(panels, dict) and PANEL_URL in panels:

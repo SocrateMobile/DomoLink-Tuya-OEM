@@ -51,16 +51,17 @@ async def ws_get_dashboard(
         brand_name: str = data.get("brand_name", "Tuya OEM")
         mode: str = data.get("mode", "mobile")
 
+        coord_data = coordinator.data or {}
         entry = hass.config_entries.async_get_entry(entry_id)
         accounts.append({
             "entry_id": entry_id,
             "title": entry.title if entry else brand_name,
             "brand_name": brand_name,
             "mode": mode,
-            "device_count": len(coordinator.data),
+            "device_count": len(coord_data),
         })
 
-        for dev_id, dev in coordinator.data.items():
+        for dev_id, dev in coord_data.items():
             total_devices += 1
             is_online = bool(dev.get("online", True))
             is_lan = bool(dev.get("lan_active", False))
@@ -98,6 +99,13 @@ async def ws_get_dashboard(
             linked_cam = coordinator.find_linked_camera_entity(dev_id, caps.get("name") or dev.get("name") or "") if is_cam else None
             lan_info = coordinator.lan_resolver.get_device_lan_info(dev_id) if hasattr(coordinator, "lan_resolver") else {}
 
+            raw_local_key = str(dev.get("local_key") or "")
+            masked_key = (
+                f"{raw_local_key[:4]}…{raw_local_key[-4:]}"
+                if len(raw_local_key) >= 8
+                else ("••••" if raw_local_key else "")
+            )
+
             devices.append({
                 "id": dev_id,
                 "name": caps.get("name") or dev.get("name") or f"Appareil {dev_id[:6]}",
@@ -114,7 +122,8 @@ async def ws_get_dashboard(
                 "rtsp_url": coordinator.overrides.get(dev_id, {}).get("rtsp_url") or dev.get("rtsp_url") or "",
                 "camera_entity_id": f"camera.{dev_id}_camera" if is_cam else "",
                 "linked_camera_entity_id": linked_cam or "",
-                "local_key": dev.get("local_key") or "",
+                "has_local_key": bool(raw_local_key),
+                "masked_local_key": masked_key,
                 "entry_id": entry_id,
                 "light_caps": caps.get("light_caps") or {},
                 "camera_caps": caps.get("camera_caps") or {},
@@ -165,7 +174,7 @@ async def ws_send_dp_command(
     for entry_id, data in domain_data.items():
         if isinstance(data, dict) and "coordinator" in data:
             coord: TuyaOEMDataCoordinator = data["coordinator"]
-            if device_id in coord.data:
+            if device_id in (coord.data or {}):
                 target_coordinator = coord
                 break
 
@@ -248,6 +257,7 @@ async def ws_send_dp_command(
         vol.Optional("linked_camera_entity"): cv.string,
     }
 )
+@websocket_api.require_admin
 @websocket_api.async_response
 async def ws_update_device_meta(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
@@ -260,7 +270,7 @@ async def ws_update_device_meta(
     for entry_id, data in domain_data.items():
         if isinstance(data, dict) and "coordinator" in data:
             coord: TuyaOEMDataCoordinator = data["coordinator"]
-            if device_id in coord.data:
+            if device_id in (coord.data or {}):
                 target_coordinator = coord
                 break
 
@@ -293,6 +303,7 @@ async def ws_update_device_meta(
         vol.Optional("country_code", default="33"): cv.string,
     }
 )
+@websocket_api.require_admin
 @websocket_api.async_response
 async def ws_add_account(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
@@ -328,7 +339,12 @@ async def ws_add_account(
                 return
             else:
                 errors = final_res.get("errors", {})
-                connection.send_error(msg["id"], "auth_failed", f"Erreur de connexion : {errors}")
+                try:
+                    hass.config_entries.flow.async_abort(flow_id)
+                except Exception:
+                    pass
+                err_code = errors.get("base", "auth_failed") if isinstance(errors, dict) else "auth_failed"
+                connection.send_error(msg["id"], err_code, f"Erreur de connexion : {err_code}")
                 return
         connection.send_error(msg["id"], "flow_error", "Impossible d'initier le flow d'ajout")
     except Exception as e:
@@ -342,6 +358,7 @@ async def ws_add_account(
         vol.Required("entry_id"): cv.string,
     }
 )
+@websocket_api.require_admin
 @websocket_api.async_response
 async def ws_remove_account(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
@@ -358,6 +375,7 @@ async def ws_remove_account(
 
 
 @websocket_api.websocket_command({vol.Required("type"): "domolink_tuya_oem/scan_lan"})
+@websocket_api.require_admin
 @websocket_api.async_response
 async def ws_scan_lan(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]

@@ -1,0 +1,139 @@
+"""Unit tests verifying DomoLink Tuya OEM v2.4.0 audit fixes."""
+from __future__ import annotations
+
+import ast
+import asyncio
+import json
+import os
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+COMP_DIR = REPO_ROOT / "custom_components" / "domolink_tuya_oem"
+if str(COMP_DIR) not in sys.path:
+    sys.path.insert(0, str(COMP_DIR))
+
+
+def test_version_matches_manifest() -> None:
+    """const.VERSION must match manifest.json version."""
+    manifest = json.loads((COMP_DIR / "manifest.json").read_text(encoding="utf-8"))
+    const_src = (COMP_DIR / "const.py").read_text(encoding="utf-8")
+    assert f'VERSION = "{manifest["version"]}"' in const_src
+
+
+def test_config_flow_no_duplicate_options_flow_and_valid_dhcp() -> None:
+    """config_flow.py must define TuyaOEMOptionsFlow once and async_step_dhcp must always return."""
+    src = (COMP_DIR / "config_flow.py").read_text(encoding="utf-8")
+    tree = ast.parse(src)
+
+    options_classes = [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.ClassDef) and node.name == "TuyaOEMOptionsFlow"
+    ]
+    assert len(options_classes) == 1
+
+    dhcp_funcs = [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == "async_step_dhcp"
+    ]
+    assert len(dhcp_funcs) == 1
+    dhcp_fn = dhcp_funcs[0]
+    # Final statement in async_step_dhcp must be a Return
+    assert isinstance(dhcp_fn.body[-1], ast.Return)
+
+
+def test_translations_have_local_manual_and_generic_brand_restricted() -> None:
+    """strings.json and translations must include local_manual and non-Lidl-only brand_restricted."""
+    for rel in ("strings.json", "translations/fr.json", "translations/en.json"):
+        data = json.loads((COMP_DIR / rel).read_text(encoding="utf-8"))
+        assert "local_manual" in data["config"]["step"], f"Missing local_manual in {rel}"
+        br_msg = data["config"]["error"]["brand_restricted"]
+        assert "Konyks" in br_msg, f"brand_restricted should mention Konyks in {rel}"
+
+
+def test_tuya_local_poll_native_failure_returns_empty_not_cached() -> None:
+    """_poll_native must return {} on failure instead of stale self.dps."""
+    import tuya_local
+
+    dev = tuya_local.TuyaLocalDevice(
+        device_id="dev1234567890",
+        ip="192.0.2.1",  # TEST-NET unreachable
+        local_key="1234567890123456",
+        version="3.3",
+        port=1,
+    )
+    dev.dps = {"1": True}
+    res = dev._poll_native()
+    assert res == {}
+    assert hasattr(dev, "_io_lock")
+
+
+def test_lan_resolver_prevents_concurrent_scans() -> None:
+    """LanResolver must skip concurrent or cooldown-throttled scans."""
+    import lan_resolver
+
+    coord = SimpleNamespace(
+        hass=None,
+        devices={"d1": {"id": "d1", "local_key": "1234567890123456"}},
+        data=None,
+        local_devices={},
+    )
+    resolver = lan_resolver.LanResolver(coord)
+    # get_device_lan_info must not crash when coordinator.data is None
+    info = resolver.get_device_lan_info("d1")
+    assert info["device_id"] == "d1"
+
+    async def _run() -> None:
+        # Simulate already locked resolver
+        async with resolver._resolve_lock:
+            res = await resolver.async_resolve_missing_ips(force=True)
+            assert res == 0
+        # Simulate recent scan within cooldown
+        resolver._last_scan_ts = 10**12
+        res_cool = await resolver.async_resolve_missing_ips(force=False)
+        assert res_cool == 0
+
+    asyncio.run(_run())
+
+
+def test_diagnostics_redacts_sensitive_fields_and_handles_none_data() -> None:
+    """diagnostics must redact username/client_id/rtsp_url and handle coordinator.data=None."""
+    import diagnostics
+
+    entry = SimpleNamespace(
+        entry_id="e1",
+        version=1,
+        domain="domolink_tuya_oem",
+        title="Test",
+        data={
+            "username": "user@example.com",
+            "password": "secret_password",
+            "client_id": "my_client_id",
+            "secret": "my_secret",
+            "rtsp_url": "rtsp://admin:pass@192.168.1.50/stream",
+        },
+    )
+    coord = SimpleNamespace(data=None)
+    hass = SimpleNamespace(data={"domolink_tuya_oem": {"e1": {"coordinator": coord, "brand_name": "Konyks", "mode": "mobile"}}})
+
+    diag = asyncio.run(diagnostics.async_get_config_entry_diagnostics(hass, entry))
+    assert diag["devices_count"] == 0
+    for sensitive in ("username", "password", "client_id", "secret", "rtsp_url"):
+        assert diag["entry"]["data"][sensitive] == "***REDACTED***"
+
+
+def test_api_ws_security_and_panel_mobile_menu() -> None:
+    """Verify require_admin decorators, no raw local_key in api.py, and mobile menu in panel JS."""
+    api_src = (COMP_DIR / "api.py").read_text(encoding="utf-8")
+    assert '"local_key": dev.get("local_key")' not in api_src
+    assert '"masked_local_key": masked_key' in api_src
+    assert api_src.count("@websocket_api.require_admin") >= 4
+
+    js_src = (COMP_DIR / "frontend" / "domolink-tuya-panel.js").read_text(encoding="utf-8")
+    assert "hass-toggle-menu" in js_src
+    assert "onerror=" not in js_src
+    assert "dev.local_key" not in js_src
