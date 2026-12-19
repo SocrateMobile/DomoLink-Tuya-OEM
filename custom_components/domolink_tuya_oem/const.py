@@ -133,6 +133,8 @@ OEM_PROFILES = {
         "schema": _d("F*P(JF)0"),
         "client_id": _d("BReiGFfJ@SV>>i0IV&kYZ80fh"),
         "secret": _d("DljcAEMhAtDK|SgIWI9XVr?%YZYwKkFf24YDJ^0>"),
+        "cert_sha256": _d("Y9DDF7#kiN7-<|BZEa{77;YPE8yRXDYin<4Zf<R8X=rb5ZEI~~X=@x9Y-$@A9&c?KY;0_7Vq<M<Xl-I1"),
+        "app_version": "7.6.0",
         "endpoint": "https://openapi.tuyaeu.com",
         "mobile_endpoint": "https://a1.tuyaeu.com/api.json",
         "icon": "mdi:home-circle-outline",
