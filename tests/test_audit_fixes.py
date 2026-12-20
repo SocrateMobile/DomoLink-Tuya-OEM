@@ -137,3 +137,20 @@ def test_api_ws_security_and_panel_mobile_menu() -> None:
     assert "hass-toggle-menu" in js_src
     assert "onerror=" not in js_src
     assert "dev.local_key" not in js_src
+
+
+def test_oem_profiles_have_app_keys() -> None:
+    """Every built-in OEM profile must include a decoded 32-char app_key, client_id, secret, and cert_sha256."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("domolink_tuya_oem_const", COMP_DIR / "const.py")
+    assert spec and spec.loader
+    const_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(const_mod)
+    for brand in ("smartlife", "tuya", "thanks", "lidlhome", "lsc", "nedis", "calex", "konyks"):
+        prof = const_mod.OEM_PROFILES[brand]
+        assert len(prof["client_id"]) == 20, brand
+        assert len(prof["secret"]) == 32, brand
+        assert len(prof["app_key"]) == 32, brand
+        assert prof["app_key"] != prof["client_id"], brand
+        assert len(prof["cert_sha256"]) == 64, brand
