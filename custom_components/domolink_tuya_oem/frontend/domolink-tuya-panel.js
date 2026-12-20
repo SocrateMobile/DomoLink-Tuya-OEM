@@ -655,6 +655,106 @@ class DomolinkTuyaPanel extends HTMLElement {
           font-size: 10px;
           font-weight: 700;
         }
+        .header-summary {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          margin-top: 5px;
+          font-size: 12px;
+          font-weight: 600;
+          color: #e2e8f0;
+        }
+        .summary-chip {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          padding: 2px 8px;
+          border-radius: 999px;
+          font-size: 11px;
+          font-weight: 700;
+          background: rgba(255, 255, 255, 0.06);
+          border: 1px solid rgba(255, 255, 255, 0.1);
+          color: #f1f5f9;
+        }
+        .summary-chip.chip-on { background: rgba(16, 185, 129, 0.16); color: #34d399; border-color: rgba(16, 185, 129, 0.35); }
+        .summary-chip.chip-off { background: rgba(148, 163, 184, 0.12); color: #94a3b8; border-color: rgba(148, 163, 184, 0.22); }
+        .summary-chip.chip-temp { background: rgba(251, 146, 60, 0.14); color: #fdba74; border-color: rgba(251, 146, 60, 0.3); }
+        .summary-chip.chip-hum { background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border-color: rgba(56, 189, 248, 0.3); }
+        .summary-chip.chip-ok { background: rgba(16, 185, 129, 0.14); color: #34d399; border-color: rgba(16, 185, 129, 0.3); }
+        .summary-chip.chip-alert { background: rgba(239, 68, 68, 0.2); color: #f87171; border-color: rgba(239, 68, 68, 0.45); }
+
+        /* Production Sensor & KPI Cards */
+        .sensor-hero-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+          gap: 10px;
+        }
+        .sensor-kpi {
+          background: linear-gradient(145deg, rgba(30, 41, 59, 0.75), rgba(15, 23, 42, 0.85));
+          border: 1px solid rgba(255, 255, 255, 0.08);
+          border-radius: 12px;
+          padding: 12px;
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+        }
+        .sensor-kpi.kpi-temp-cold { border-color: rgba(56, 189, 248, 0.35); background: linear-gradient(145deg, rgba(14, 116, 144, 0.22), rgba(15, 23, 42, 0.88)); }
+        .sensor-kpi.kpi-temp-comfort { border-color: rgba(16, 185, 129, 0.35); background: linear-gradient(145deg, rgba(6, 95, 70, 0.24), rgba(15, 23, 42, 0.88)); }
+        .sensor-kpi.kpi-temp-warm { border-color: rgba(245, 158, 11, 0.38); background: linear-gradient(145deg, rgba(180, 83, 9, 0.24), rgba(15, 23, 42, 0.88)); }
+        .sensor-kpi.kpi-temp-hot { border-color: rgba(239, 68, 68, 0.42); background: linear-gradient(145deg, rgba(153, 27, 27, 0.28), rgba(15, 23, 42, 0.88)); }
+        .sensor-kpi.kpi-hum { border-color: rgba(56, 189, 248, 0.32); background: linear-gradient(145deg, rgba(2, 132, 199, 0.18), rgba(15, 23, 42, 0.88)); }
+        .sensor-kpi.kpi-bat-high { border-color: rgba(16, 185, 129, 0.3); }
+        .sensor-kpi.kpi-bat-mid { border-color: rgba(245, 158, 11, 0.35); }
+        .sensor-kpi.kpi-bat-low { border-color: rgba(239, 68, 68, 0.45); background: linear-gradient(145deg, rgba(153, 27, 27, 0.22), rgba(15, 23, 42, 0.88)); }
+        .kpi-top {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          font-size: 11px;
+          font-weight: 600;
+          color: #94a3b8;
+        }
+        .kpi-value {
+          font-size: 22px;
+          font-weight: 800;
+          color: #f8fafc;
+          letter-spacing: -0.02em;
+          line-height: 1.1;
+        }
+        .kpi-value.kpi-sm {
+          font-size: 16px;
+        }
+        .kpi-bar {
+          width: 100%;
+          height: 5px;
+          border-radius: 999px;
+          background: rgba(255, 255, 255, 0.08);
+          overflow: hidden;
+        }
+        .kpi-bar-fill {
+          height: 100%;
+          border-radius: 999px;
+          transition: width 0.3s ease;
+        }
+        .status-banner {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          padding: 10px 14px;
+          border-radius: 10px;
+          font-size: 13px;
+          font-weight: 700;
+        }
+        .status-banner.ok {
+          background: rgba(16, 185, 129, 0.14);
+          border: 1px solid rgba(16, 185, 129, 0.32);
+          color: #34d399;
+        }
+        .status-banner.alert {
+          background: rgba(239, 68, 68, 0.18);
+          border: 1px solid rgba(239, 68, 68, 0.45);
+          color: #f87171;
+        }
 
         /* Controls Section */
         .controls-box {
@@ -1129,6 +1229,135 @@ class DomolinkTuyaPanel extends HTMLElement {
     `;
   }
 
+  _extractTelemetry(dev, rawDps) {
+    const parsed = dev.parsed_dps || {};
+    const out = {
+      temp: null,
+      tempUnit: "°C",
+      hum: null,
+      batPct: null,
+      batState: null,
+      powerW: null,
+      voltV: null,
+      energyKwh: null,
+      alarm: null,
+      alarmLabel: null,
+      doorOpen: null,
+      motion: null,
+      isOn: null,
+    };
+
+    const normTemp = (v) => {
+      const n = Number(v);
+      if (Number.isNaN(n)) return null;
+      return Math.abs(n) > 65 ? Number((n / 10).toFixed(1)) : Number(n.toFixed(1));
+    };
+    const normHum = (v) => {
+      const n = Number(v);
+      if (Number.isNaN(n)) return null;
+      return n > 100 ? Number((n / 10).toFixed(1)) : Number(n.toFixed(1));
+    };
+
+    for (const [dpId, p] of Object.entries(parsed)) {
+      const code = String(p.code || dpId).toLowerCase();
+      const name = String(p.name || "").toLowerCase();
+      const unit = String(p.unit || "");
+      const val = p.value;
+
+      if (out.temp === null && (code.includes("temp_current") || code.includes("va_temperature") || name.includes("température") || name.includes("温度") || unit === "℃" || unit === "°C")) {
+        if (!code.includes("max") && !code.includes("min") && !code.includes("alarm") && !code.includes("unit") && !code.includes("set")) {
+          out.temp = normTemp(val);
+        }
+      } else if (out.hum === null && (code.includes("humidity") || name.includes("humidité") || name.includes("湿度") || (unit === "%" && (code.includes("hum") || dpId === "2")))) {
+        if (!code.includes("max") && !code.includes("min") && !code.includes("alarm") && !code.includes("bat")) {
+          out.hum = normHum(val);
+        }
+      } else if (code.includes("battery_percentage") || code === "battery" || (code.includes("battery") && typeof val === "number")) {
+        const n = Number(val);
+        if (!Number.isNaN(n)) out.batPct = Math.max(0, Math.min(100, Math.round(n)));
+      } else if (code.includes("battery_state") || name.includes("batterie") || name.includes("电池")) {
+        if (typeof val === "number") {
+          out.batPct = Math.max(0, Math.min(100, Math.round(val)));
+        } else if (val !== null && val !== undefined) {
+          out.batState = String(val).toLowerCase();
+        }
+      } else if (code.includes("smoke_sensor") || code.includes("gas_sensor") || code.includes("watersensor")) {
+        const s = String(val).toLowerCase();
+        out.alarm = (s === "alarm" || s === "true" || s === "1" || s === "yes");
+        out.alarmLabel = code.includes("smoke") ? "Fumée" : (code.includes("gas") ? "Gaz" : "Fuite d'eau");
+      } else if (code.includes("doorcontact")) {
+        out.doorOpen = Boolean(val);
+      } else if (code === "pir" || code === "pir_state") {
+        const s = String(val).toLowerCase();
+        out.motion = (s === "pir" || s === "true" || s === "1" || s === "presence");
+      } else if (code === "cur_power") {
+        const n = Number(val);
+        if (!Number.isNaN(n)) out.powerW = (n > 5000 ? n / 10 : (p.scale ? n : n * 0.1)).toFixed(1);
+      } else if (code === "cur_voltage") {
+        const n = Number(val);
+        if (!Number.isNaN(n)) out.voltV = (n > 400 ? n / 10 : n).toFixed(1);
+      } else if (code === "add_ele") {
+        const n = Number(val);
+        if (!Number.isNaN(n)) out.energyKwh = (n > 100 ? n * 0.01 : n).toFixed(2);
+      } else if ((code === "switch" || code === "switch_1" || code === "switch_led") && typeof val === "boolean") {
+        out.isOn = val;
+      }
+    }
+
+    // Fallback to raw_dps for devices without parsed schema
+    if (out.temp === null && ("va_temperature" in rawDps || "temp_current" in rawDps)) {
+      out.temp = normTemp(rawDps["va_temperature"] ?? rawDps["temp_current"]);
+    }
+    if (out.hum === null && ("va_humidity" in rawDps || "humidity_value" in rawDps)) {
+      out.hum = normHum(rawDps["va_humidity"] ?? rawDps["humidity_value"]);
+    }
+    if (out.batPct === null && ("battery_percentage" in rawDps || "battery" in rawDps)) {
+      const n = Number(rawDps["battery_percentage"] ?? rawDps["battery"]);
+      if (!Number.isNaN(n)) out.batPct = Math.max(0, Math.min(100, Math.round(n)));
+    }
+    if (out.batState === null && "battery_state" in rawDps) {
+      out.batState = String(rawDps["battery_state"]).toLowerCase();
+    }
+    if (out.isOn === null && (dev.device_type === "switch" || dev.device_type === "light")) {
+      if ("1" in rawDps && typeof rawDps["1"] === "boolean") out.isOn = rawDps["1"];
+      else if ("20" in rawDps && typeof rawDps["20"] === "boolean") out.isOn = rawDps["20"];
+      else if ("switch_1" in rawDps) out.isOn = Boolean(rawDps["switch_1"]);
+      else if ("switch" in rawDps) out.isOn = Boolean(rawDps["switch"]);
+    }
+    return out;
+  }
+
+  _renderHeaderSummary(dev, tel) {
+    const chips = [];
+    if (tel.temp !== null) {
+      chips.push(`<span class="summary-chip chip-temp">🌡️ ${tel.temp.toFixed(1)} °C</span>`);
+    }
+    if (tel.hum !== null) {
+      chips.push(`<span class="summary-chip chip-hum">💧 ${tel.hum.toFixed(1)} %</span>`);
+    }
+    if (tel.alarm !== null) {
+      chips.push(tel.alarm
+        ? `<span class="summary-chip chip-alert">🚨 Alerte ${this._escapeHtml(tel.alarmLabel || "")}</span>`
+        : `<span class="summary-chip chip-ok">🟢 Normal</span>`);
+    }
+    if (tel.doorOpen !== null) {
+      chips.push(tel.doorOpen
+        ? `<span class="summary-chip chip-alert">🔓 Ouvert</span>`
+        : `<span class="summary-chip chip-ok">🔒 Fermé</span>`);
+    }
+    if (tel.isOn !== null && (dev.device_type === "switch" || dev.device_type === "light")) {
+      const pwr = tel.powerW ? ` · ${tel.powerW} W` : "";
+      chips.push(tel.isOn
+        ? `<span class="summary-chip chip-on">● ON${pwr}</span>`
+        : `<span class="summary-chip chip-off">○ OFF</span>`);
+    }
+    if (tel.batState === "low" || (tel.batPct !== null && tel.batPct <= 20)) {
+      chips.push(`<span class="summary-chip chip-alert">🪫 ${tel.batPct !== null ? `${tel.batPct}%` : "Faible"}</span>`);
+    }
+    if (!chips.length) return "";
+    return `<div class="header-summary">${chips.join("")}</div>`;
+  }
+
   _formatAccountBadge(brandName) {
     const raw = String(brandName || "Tuya");
     const low = raw.toLowerCase();
@@ -1154,6 +1383,8 @@ class DomolinkTuyaPanel extends HTMLElement {
     const isCardExpanded = this._expandedCards.has(dev.id);
     const isExpanded = this._expandedDps.has(dev.id);
     const acctBadge = this._formatAccountBadge(dev.brand_name);
+    const tel = this._extractTelemetry(dev, rawDps);
+    const headerSummaryHtml = this._renderHeaderSummary(dev, tel);
 
     // Default icon by type
     const fallbackIcons = {
@@ -1185,6 +1416,7 @@ class DomolinkTuyaPanel extends HTMLElement {
               <div class="status-dot ${dev.online ? "online" : "offline"}" title="${dev.online ? "En ligne" : "Hors ligne"}"></div>
               ${dev.lan_active ? `<span class="lan-badge" title="Mode LAN local actif via ${this._escapeHtml(dev.lan_method || 'LAN')} (${this._escapeHtml(dev.ip || '')})">⚡ LAN · ${this._escapeHtml(dev.ip || '')}</span>` : `<span class="cloud-badge" title="Connecté via Cloud Tuya">☁️ Cloud</span>`}
             </div>
+            ${headerSummaryHtml}
           </div>
           <div class="card-chevron" title="${isCardExpanded ? "Replier" : "Déplier"}">▾</div>
         </div>
@@ -1193,13 +1425,13 @@ class DomolinkTuyaPanel extends HTMLElement {
           <div class="device-details">
             <!-- Controls Box Tailored to Device Type -->
             <div class="controls-box">
-              ${this._renderControlsByType(dev, rawDps)}
+              ${this._renderControlsByType(dev, rawDps, tel)}
             </div>
 
             <!-- DP Inspector Accordion -->
             <div class="dp-inspector">
               <button class="dp-toggle-btn" data-toggle-dps="${dev.id}">
-                <span>🔍 Inspecteur DPs (${Object.keys(parsedDps).length})</span>
+                <span>⚙️ Mode avancé · DPs (${Object.keys(parsedDps).length})</span>
                 <span>${isExpanded ? "▲ Masquer" : "▼ Déplier"}</span>
               </button>
 
@@ -1265,8 +1497,9 @@ class DomolinkTuyaPanel extends HTMLElement {
     `;
   }
 
-  _renderControlsByType(dev, dps) {
+  _renderControlsByType(dev, dps, tel = null) {
     const caps = dev.light_caps || {};
+    const t = tel || this._extractTelemetry(dev, dps);
 
     // 1. LIGHT CONTROLS
     if (dev.device_type === "light") {
@@ -1364,18 +1597,130 @@ class DomolinkTuyaPanel extends HTMLElement {
       `;
     }
 
-    // 4. SENSORS & SECURITY
-    const temp = dps["va_temperature"] ? (dps["va_temperature"] * 0.1).toFixed(1) : (dps["temp_current"] ? (dps["temp_current"] * 0.1).toFixed(1) : null);
-    const hum = dps["va_humidity"] || dps["humidity_value"];
-    const bat = dps["battery_percentage"] || dps["battery"];
+    // 4. SENSORS, SECURITY & UNIVERSAL PRODUCTION WIDGETS
+    const blocks = [];
 
-    return `
-      <div class="metrics-grid">
-        ${temp ? `<div class="metric-item"><span class="metric-val">${temp} °C</span><span class="metric-lbl">Température</span></div>` : ""}
-        ${hum ? `<div class="metric-item"><span class="metric-val">${hum} %</span><span class="metric-lbl">Humidité</span></div>` : ""}
-        ${bat ? `<div class="metric-item"><span class="metric-val">${bat} %</span><span class="metric-lbl">Batterie</span></div>` : ""}
-      </div>
-    `;
+    // Security / Detector status banners
+    if (t.alarm !== null) {
+      blocks.push(
+        t.alarm
+          ? `<div class="status-banner alert"><span>🚨 Alerte ${this._escapeHtml(t.alarmLabel || "Détectée")} !</span><span>ACTIF</span></div>`
+          : `<div class="status-banner ok"><span>🛡️ ${this._escapeHtml(t.alarmLabel || "Détecteur")} : Normal</span><span>RAS</span></div>`
+      );
+    }
+    if (t.doorOpen !== null) {
+      blocks.push(
+        t.doorOpen
+          ? `<div class="status-banner alert"><span>🔓 Ouverture détectée</span><span>OUVERT</span></div>`
+          : `<div class="status-banner ok"><span>🔒 Contact porte / fenêtre</span><span>FERMÉ</span></div>`
+      );
+    }
+    if (t.motion !== null) {
+      blocks.push(
+        t.motion
+          ? `<div class="status-banner alert"><span>🏃 Mouvement détecté</span><span>PRÉSENCE</span></div>`
+          : `<div class="status-banner ok"><span>👁️ Capteur de mouvement</span><span>AUCUN</span></div>`
+      );
+    }
+
+    // Rich Hero KPI Grid (Temperature, Humidity, Battery)
+    const kpis = [];
+    if (t.temp !== null) {
+      const tempCls = t.temp < 17 ? "kpi-temp-cold" : (t.temp <= 23 ? "kpi-temp-comfort" : (t.temp <= 27 ? "kpi-temp-warm" : "kpi-temp-hot"));
+      const tempEmoji = t.temp < 17 ? "❄️" : (t.temp <= 23 ? "🌡️" : (t.temp <= 27 ? "☀️" : "🔥"));
+      const tempPct = Math.max(0, Math.min(100, Math.round(((t.temp - 5) / 35) * 100)));
+      const tempColor = t.temp < 17 ? "#38bdf8" : (t.temp <= 23 ? "#10b981" : (t.temp <= 27 ? "#f59e0b" : "#ef4444"));
+      kpis.push(`
+        <div class="sensor-kpi ${tempCls}">
+          <div class="kpi-top"><span>Température</span><span>${tempEmoji}</span></div>
+          <div class="kpi-value">${t.temp.toFixed(1)} °C</div>
+          <div class="kpi-bar"><div class="kpi-bar-fill" style="width:${tempPct}%;background:${tempColor};"></div></div>
+        </div>
+      `);
+    }
+    if (t.hum !== null) {
+      const humPct = Math.max(0, Math.min(100, Math.round(t.hum)));
+      kpis.push(`
+        <div class="sensor-kpi kpi-hum">
+          <div class="kpi-top"><span>Humidité</span><span>💧</span></div>
+          <div class="kpi-value">${t.hum.toFixed(1)} %</div>
+          <div class="kpi-bar"><div class="kpi-bar-fill" style="width:${humPct}%;background:#38bdf8;"></div></div>
+        </div>
+      `);
+    }
+    if (t.batPct !== null || t.batState !== null) {
+      let batLabel = "";
+      let batBar = 100;
+      let batCls = "kpi-bat-high";
+      let batColor = "#10b981";
+      let batIcon = "🔋";
+      if (t.batPct !== null) {
+        batLabel = `${t.batPct} %`;
+        batBar = t.batPct;
+        if (t.batPct <= 20) { batCls = "kpi-bat-low"; batColor = "#ef4444"; batIcon = "🪫"; }
+        else if (t.batPct <= 50) { batCls = "kpi-bat-mid"; batColor = "#f59e0b"; }
+      } else {
+        const st = t.batState;
+        if (st === "high" || st === "full") { batLabel = "Élevée"; batBar = 100; batCls = "kpi-bat-high"; batColor = "#10b981"; }
+        else if (st === "middle" || st === "mid" || st === "medium") { batLabel = "Moyenne"; batBar = 55; batCls = "kpi-bat-mid"; batColor = "#f59e0b"; }
+        else if (st === "low") { batLabel = "Faible"; batBar = 18; batCls = "kpi-bat-low"; batColor = "#ef4444"; batIcon = "🪫"; }
+        else { batLabel = st.charAt(0).toUpperCase() + st.slice(1); batBar = 70; }
+      }
+      kpis.push(`
+        <div class="sensor-kpi ${batCls}">
+          <div class="kpi-top"><span>Batterie</span><span>${batIcon}</span></div>
+          <div class="kpi-value ${t.batPct === null ? "kpi-sm" : ""}">${this._escapeHtml(batLabel)}</div>
+          <div class="kpi-bar"><div class="kpi-bar-fill" style="width:${batBar}%;background:${batColor};"></div></div>
+        </div>
+      `);
+    }
+
+    if (kpis.length) {
+      blocks.push(`<div class="sensor-hero-grid">${kpis.join("")}</div>`);
+    }
+
+    // Universal fallback: render interactive writable switches/enums or readable metrics if nothing specialized matched
+    if (!blocks.length) {
+      const parsed = dev.parsed_dps || {};
+      const quickControls = [];
+      const quickMetrics = [];
+      const frValues = { high: "Élevée", middle: "Moyenne", low: "Faible", normal: "Normal", alarm: "Alerte", open: "Ouvert", close: "Fermé", on: "Actif", off: "Inactif" };
+
+      for (const [dpId, p] of Object.entries(parsed)) {
+        if (p.writable && p.type === "bool" && quickControls.length < 4) {
+          quickControls.push(`
+            <div class="control-row">
+              <span class="control-label">${this._escapeHtml(p.name || p.code || dpId)}</span>
+              <label class="toggle-switch">
+                <input type="checkbox" class="ctrl-dp-bool" data-dev-id="${dev.id}" data-dp="${dpId}" ${p.value ? "checked" : ""} />
+                <span class="slider-round"></span>
+              </label>
+            </div>
+          `);
+        } else if (!p.writable && p.value !== null && p.value !== undefined && quickMetrics.length < 4) {
+          const valStr = frValues[String(p.value).toLowerCase()] || `${p.value}${p.unit ? " " + p.unit : ""}`;
+          quickMetrics.push(`
+            <div class="sensor-kpi">
+              <div class="kpi-top"><span>${this._escapeHtml(p.name || p.code || dpId)}</span></div>
+              <div class="kpi-value kpi-sm">${this._escapeHtml(String(valStr))}</div>
+            </div>
+          `);
+        }
+      }
+      if (quickControls.length) blocks.push(quickControls.join(""));
+      if (quickMetrics.length) blocks.push(`<div class="sensor-hero-grid">${quickMetrics.join("")}</div>`);
+    }
+
+    if (!blocks.length) {
+      return `
+        <div class="status-banner ${dev.online ? "ok" : "alert"}">
+          <span>${dev.online ? "🟢 Appareil connecté" : "🔴 Appareil hors ligne"}</span>
+          <span>${dev.online ? "PRÊT" : "HORS LIGNE"}</span>
+        </div>
+      `;
+    }
+
+    return blocks.join("");
   }
 
   _renderSettingsTab(accounts, profiles) {

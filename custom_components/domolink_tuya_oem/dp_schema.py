@@ -42,10 +42,17 @@ class DPSpec:
         """Format raw DP value applying scale factor if numeric."""
         if raw_val is None:
             return None
-        if self.dp_type == "value" and isinstance(raw_val, (int, float)):
-            if self.scale > 0:
-                scaled = raw_val / (10**self.scale)
-                return round(scaled, self.scale)
+        if self.dp_type == "value" and isinstance(raw_val, (int, float)) and not isinstance(raw_val, bool):
+            scale = self.scale
+            code_low = self.code.lower()
+            if scale == 0:
+                if any(k in code_low for k in ("temp_current", "va_temperature", "temp_set")) and abs(raw_val) > 65:
+                    scale = 1
+                elif any(k in code_low for k in ("humidity_value", "va_humidity")) and raw_val > 100:
+                    scale = 1
+            if scale > 0:
+                scaled = raw_val / (10**scale)
+                return round(scaled, scale)
             return raw_val
         return raw_val
 
@@ -83,6 +90,81 @@ class DPSpec:
             return str_val
 
         return user_val
+
+
+_FRENCH_DP_LABELS: dict[str, str] = {
+    "va_temperature": "Température",
+    "temp_current": "Température",
+    "temp_set": "Température cible",
+    "va_humidity": "Humidité",
+    "humidity_value": "Humidité",
+    "battery_percentage": "Batterie",
+    "battery_state": "État batterie",
+    "battery": "Batterie",
+    "switch": "Interrupteur",
+    "switch_1": "Interrupteur",
+    "switch_2": "Interrupteur 2",
+    "switch_3": "Interrupteur 3",
+    "switch_led": "Éclairage",
+    "cur_power": "Puissance",
+    "cur_voltage": "Tension",
+    "cur_current": "Courant",
+    "add_ele": "Consommation",
+    "smoke_sensor_status": "Détection fumée",
+    "smoke_sensor_state": "Détection fumée",
+    "gas_sensor_status": "Détection gaz",
+    "watersensor_state": "Fuite d'eau",
+    "doorcontact_state": "Ouverture porte/fenêtre",
+    "pir": "Détection mouvement",
+    "pir_state": "Détection mouvement",
+    "motion_switch": "Alerte mouvement",
+    "basic_private": "Mode privé",
+    "bright_value": "Luminosité",
+    "bright_value_v2": "Luminosité",
+    "temp_value": "Température couleur",
+    "temp_value_v2": "Température couleur",
+    "work_mode": "Mode",
+    "child_lock": "Sécurité enfant",
+    "countdown_1": "Minuteur",
+    "relay_status": "État après coupure",
+    "temp_unit_convert": "Unité température",
+    "maxtemp_set": "Alerte temp. max",
+    "mintemp_set": "Alerte temp. min",
+    "maxhum_set": "Alerte hum. max",
+    "minhum_set": "Alerte hum. min",
+    "temp_alarm": "Alarme température",
+    "hum_alarm": "Alarme humidité",
+}
+
+
+def _humanize_dp_name(code: str, raw_name: str | None) -> str:
+    """Keep explicit Latin schema names; translate Chinese/CJK or raw code names to French."""
+    code_low = code.lower().strip()
+    raw_str = str(raw_name).strip() if raw_name is not None else ""
+    has_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in raw_str)
+
+    if raw_str and not has_cjk and raw_str.lower() != code_low:
+        return raw_str
+    if code_low in _FRENCH_DP_LABELS:
+        return _FRENCH_DP_LABELS[code_low]
+    if has_cjk:
+        if "温度" in raw_str:
+            return "Température"
+        if "湿度" in raw_str:
+            return "Humidité"
+        if "电池" in raw_str or "电量" in raw_str:
+            return "Batterie"
+        if "烟雾" in raw_str:
+            return "Détection fumée"
+        if "开关" in raw_str:
+            return "Interrupteur"
+        if "功率" in raw_str:
+            return "Puissance"
+        if "电压" in raw_str:
+            return "Tension"
+        if "电流" in raw_str:
+            return "Courant"
+    return code.replace("_", " ").capitalize()
 
 
 def parse_dp_schema(schema_raw: Any, dp_names: dict[str, Any] | None = None) -> dict[str, DPSpec]:
@@ -128,21 +210,24 @@ def parse_dp_schema(schema_raw: Any, dp_names: dict[str, Any] | None = None) -> 
         if not dp_id:
             dp_id = code
 
-        # Human name: user dpName override -> schema name -> standard code
-        name = names_map.get(dp_id) or item.get("name") or code
+        # Human name: user dpName override -> clean French label -> schema name -> readable code
+        name = names_map.get(dp_id) or _humanize_dp_name(code, item.get("name"))
 
         mode = str(item.get("mode") or "rw").lower()
-        raw_type = str(item.get("type") or "string").lower()
-        if raw_type not in ("bool", "value", "enum", "string", "raw", "bitmap", "fault", "json"):
-            raw_type = "string"
 
-        # Properties (min, max, step, scale, unit, range)
+        # Properties (min, max, step, scale, unit, range, and inner type when outer type == "obj")
         prop_data = item.get("property") or {}
         if isinstance(prop_data, str):
             try:
                 prop_data = json.loads(prop_data)
             except Exception:
                 prop_data = {}
+
+        outer_type = str(item.get("type") or "").lower()
+        inner_type = str(prop_data.get("type") or "").lower() if isinstance(prop_data, dict) else ""
+        raw_type = inner_type if (outer_type in ("", "obj") and inner_type) else (outer_type or "string")
+        if raw_type not in ("bool", "value", "enum", "string", "raw", "bitmap", "fault", "json"):
+            raw_type = "string"
 
         min_val = prop_data.get("min")
         max_val = prop_data.get("max")

@@ -257,4 +257,25 @@ def test_coordinator_auto_reloads_when_new_device_paired() -> None:
     assert "mobile_clients_cache" in flow_src
 
 
+def test_dp_schema_obj_type_scaling_and_french_labels() -> None:
+    """Tuya mobile schema type='obj' must read inner property.type, scale 180->18.0 & 587->58.7, and translate CJK labels."""
+    import dp_schema
+
+    schema = [
+        {"id": 1, "code": "va_temperature", "name": "温度", "mode": "ro", "type": "obj", "property": {"type": "value", "scale": 1, "unit": "℃"}},
+        {"id": 2, "code": "va_humidity", "name": "湿度", "mode": "ro", "type": "obj", "property": {"type": "value", "scale": 1, "unit": "%"}},
+        {"id": 3, "code": "battery_state", "name": "电池电量状态", "mode": "ro", "type": "obj", "property": {"type": "enum", "range": ["low", "middle", "high"]}},
+    ]
+    specs = dp_schema.parse_dp_schema(schema)
+    assert specs["1"].dp_type == "value"
+    assert specs["1"].name == "Température"
+    assert specs["1"].format_value(180) == 18.0
+    assert specs["2"].dp_type == "value"
+    assert specs["2"].name == "Humidité"
+    assert specs["2"].format_value(587) == 58.7
+    assert specs["3"].dp_type == "enum"
+    assert specs["3"].name == "État batterie"
+
+
+
 
