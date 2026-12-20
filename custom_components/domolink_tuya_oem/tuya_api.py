@@ -327,6 +327,7 @@ class TuyaOEMMobileClient:
         self.devices: list[dict[str, Any]] = []
         self._device_gw_map: dict[str, str] = {}
         self._device_code_to_dp: dict[str, dict[str, str]] = {}
+        self._last_login_ts: float = 0.0
 
     async def _get_session(self) -> aiohttp.ClientSession:
         """Return aiohttp session with proper SSL CA certificates."""
@@ -410,6 +411,7 @@ class TuyaOEMMobileClient:
         try:
             mobile_session = await client.login_with_password(self.password, self.country_code)
             self.session_data = mobile_session
+            self._last_login_ts = time.monotonic()
             _LOGGER.info(
                 "Connexion Mobile Tuya réussie pour %s (UID: %s, Endpoint: %s)",
                 self.username,
@@ -456,6 +458,7 @@ class TuyaOEMMobileClient:
                 await self.login()
 
             discovered: dict[str, dict[str, Any]] = {}
+            session_invalid = False
 
             # 1. Query homes and group device lists
             try:
@@ -467,6 +470,9 @@ class TuyaOEMMobileClient:
                         if homes_raw:
                             break
                     except Exception as e:
+                        err_up = str(e).upper()
+                        if "SESSION" in err_up or "NOT_LOGIN" in err_up or "LOGIN_REQUIRED" in err_up:
+                            session_invalid = True
                         _LOGGER.debug("API %s: %s", api, e)
 
                 gids: set[Any] = set()
@@ -669,11 +675,17 @@ class TuyaOEMMobileClient:
                 )
                 return self.devices
 
-            # If discovered is empty on first attempt, reset session and force re-login on second attempt
-            if attempt == 0:
+            # Only force re-login if the session actually expired (or an existing device list vanished after >60s).
+            # Never re-login immediately on a fresh session (<60s) with 0 paired devices — Tuya blocks back-to-back logins
+            # with REQUEST_TOO_FREQUENTLY_PLEASE_TRY_AGAIN_LATER.
+            session_age = time.monotonic() - self._last_login_ts if self._last_login_ts else 9999.0
+            should_relogin = session_invalid or (bool(self.devices) and session_age > 60.0)
+            if attempt == 0 and should_relogin:
                 _LOGGER.info("Session mobile potentiellement expirée pour %s, ré-authentification en cours...", self.brand_key)
                 self.session_data = None
                 self._client = None
+                continue
+            break
 
         if self.devices:
             _LOGGER.warning(

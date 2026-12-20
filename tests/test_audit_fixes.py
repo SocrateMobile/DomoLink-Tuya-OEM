@@ -208,3 +208,40 @@ def test_tuya_api_reads_datapointinfo_and_dp_get() -> None:
     assert '"m.life.group.room.map.get"' in src
     assert "gateway_id=gw_id" in src
 
+
+def test_empty_account_does_not_relogin_twice() -> None:
+    """A fresh session with 0 paired devices must not force a second login (avoids REQUEST_TOO_FREQUENTLY)."""
+    import importlib.util
+    import time
+    import types
+
+    pkg = types.ModuleType("domolink_tuya_oem_testpkg")
+    pkg.__path__ = [str(COMP_DIR)]
+    sys.modules["domolink_tuya_oem_testpkg"] = pkg
+
+    spec = importlib.util.spec_from_file_location("domolink_tuya_oem_testpkg.tuya_api", COMP_DIR / "tuya_api.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["domolink_tuya_oem_testpkg.tuya_api"] = mod
+    spec.loader.exec_module(mod)
+
+    client = mod.TuyaOEMMobileClient("calex", "user@example.com", "secret", "33")
+    fake_inner = MagicMock()
+    fake_inner._call = AsyncMock(return_value={"result": []})
+    fake_inner.get_local_keys = AsyncMock(return_value=[])
+    client._client = fake_inner
+    client.session_data = SimpleNamespace(sid="sid123", uid="uid123", endpoint="https://a1.tuyaeu.com/api.json")
+    client._last_login_ts = time.monotonic()
+    client.login = AsyncMock(side_effect=AssertionError("Must not re-login on a fresh empty account"))
+
+    tuya_mobile_stub = types.ModuleType("tuya_mobile")
+    pw_stub = types.ModuleType("tuya_mobile.password_client")
+    pw_stub._walk = lambda x: []
+    sys.modules.setdefault("tuya_mobile", tuya_mobile_stub)
+    sys.modules.setdefault("tuya_mobile.password_client", pw_stub)
+
+    devs = asyncio.run(client.get_devices())
+    assert devs == []
+    client.login.assert_not_called()
+
+
