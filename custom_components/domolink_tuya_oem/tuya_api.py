@@ -325,6 +325,8 @@ class TuyaOEMMobileClient:
         self._client: Any = None
         self.session_data: Any = None
         self.devices: list[dict[str, Any]] = []
+        self._device_gw_map: dict[str, str] = {}
+        self._device_code_to_dp: dict[str, dict[str, str]] = {}
 
     async def _get_session(self) -> aiohttp.ClientSession:
         """Return aiohttp session with proper SSL CA certificates."""
@@ -576,9 +578,30 @@ class TuyaOEMMobileClient:
                                             if raw_wan and not is_private_lan_ip(raw_wan):
                                                 clean_wan = raw_wan
 
+                                            comm = obj.get("communication") if isinstance(obj.get("communication"), dict) else {}
+                                            gw_id = str(
+                                                comm.get("communicationNode")
+                                                or obj.get("meshId")
+                                                or obj.get("gwId")
+                                                or dev_id
+                                            )
+                                            self._device_gw_map[dev_id] = gw_id
+
+                                            # Map semantic DP codes (e.g. switch_1) to numeric DP ids (e.g. "1") for publish_dps
+                                            if schema_info:
+                                                try:
+                                                    from .dp_schema import parse_dp_schema
+                                                    specs = parse_dp_schema(schema_info)
+                                                    code_map = {s.code: s.dp_id for s in specs.values() if s.code and s.dp_id}
+                                                    if code_map:
+                                                        self._device_code_to_dp[dev_id] = code_map
+                                                except Exception:
+                                                    pass
+
                                             discovered[dev_id] = {
                                                 "id": dev_id,
                                                 "devId": dev_id,
+                                                "gateway_id": gw_id,
                                                 "name": obj.get("name") or obj.get("customName") or obj.get("devName") or f"Appareil {dev_id[:6]}",
                                                 "local_key": obj.get("localKey") or obj.get("local_key") or obj.get("secKey"),
                                                 "protocol_version": str(obj.get("pv") or obj.get("protocolVersion") or obj.get("version") or "3.3"),
@@ -692,12 +715,18 @@ class TuyaOEMMobileClient:
         return {}
 
     async def send_command(self, device_id: str, commands: list[dict[str, Any]]) -> bool:
-        """Send command via mobile API."""
+        """Send command via mobile API (passing required gateway_id/gwId)."""
         if not self._client:
             await self.login()
         try:
-            dps_payload = {str(c["code"]): c["value"] for c in commands}
-            await self._client.publish_dps(device_id, dps_payload)
+            code_map = self._device_code_to_dp.get(device_id) or {}
+            dps_payload: dict[str, Any] = {}
+            for c in commands:
+                raw_code = str(c["code"])
+                dp_key = code_map.get(raw_code, raw_code)
+                dps_payload[dp_key] = c["value"]
+            gw_id = self._device_gw_map.get(device_id) or device_id
+            await self._client.publish_dps(device_id, dps_payload, gateway_id=gw_id)
             return True
         except Exception as err:
             err_msg = str(err)

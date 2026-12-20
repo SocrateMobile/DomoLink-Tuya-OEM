@@ -192,4 +192,5 @@ def test_tuya_api_reads_datapointinfo_and_dp_get() -> None:
     assert '"gwId": device_id' in src
     assert '"tuya.m.device.ref.info.my.list"' in src
     assert '"m.life.group.room.map.get"' in src
+    assert "gateway_id=gw_id" in src
 
