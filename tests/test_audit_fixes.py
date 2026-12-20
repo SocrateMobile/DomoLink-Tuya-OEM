@@ -147,7 +147,21 @@ def test_oem_profiles_have_app_keys() -> None:
     assert spec and spec.loader
     const_mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(const_mod)
-    for brand in ("smartlife", "tuya", "thanks", "lidlhome", "lsc", "nedis", "calex", "konyks"):
+    for brand in (
+        "smartlife",
+        "tuya",
+        "thanks",
+        "lidlhome",
+        "lsc",
+        "nedis",
+        "calex",
+        "konyks",
+        "avidsen",
+        "woox",
+        "denver",
+        "princess",
+        "klarstein",
+    ):
         prof = const_mod.OEM_PROFILES[brand]
         assert len(prof["client_id"]) == 20, brand
         assert len(prof["secret"]) == 32, brand
