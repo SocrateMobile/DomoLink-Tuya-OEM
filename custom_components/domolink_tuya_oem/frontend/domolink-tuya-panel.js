@@ -23,6 +23,7 @@ class DomolinkTuyaPanel extends HTMLElement {
       profiles: [],
     };
     this._expandedDps = new Set();
+    this._expandedCards = new Set();
     this._refreshTimer = null;
     this._isScanning = false;
     this._isAddingAccount = false;
@@ -493,26 +494,63 @@ class DomolinkTuyaPanel extends HTMLElement {
         .device-grid {
           display: grid;
           grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-          gap: 20px;
+          gap: 14px;
+          align-items: start;
         }
         .device-card {
           background: rgba(22, 27, 34, 0.9);
           border: 1px solid rgba(255, 255, 255, 0.08);
           border-radius: 16px;
-          padding: 18px;
+          padding: 14px 16px;
           display: flex;
           flex-direction: column;
+          gap: 0;
+          transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+        }
+        .device-card.expanded {
           gap: 14px;
-          transition: transform 0.2s ease, border-color 0.2s ease;
+          border-color: rgba(59, 130, 246, 0.35);
+          background: rgba(22, 27, 34, 0.96);
         }
         .device-card:hover {
-          border-color: rgba(59, 130, 246, 0.4);
-          transform: translateY(-2px);
+          border-color: rgba(59, 130, 246, 0.45);
+          transform: translateY(-1px);
         }
         .device-top {
           display: flex;
           gap: 14px;
           align-items: center;
+          cursor: pointer;
+          user-select: none;
+        }
+        .card-chevron {
+          color: #8b949e;
+          font-size: 13px;
+          width: 24px;
+          height: 24px;
+          border-radius: 8px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          background: rgba(255, 255, 255, 0.04);
+          flex-shrink: 0;
+          transition: transform 0.2s ease, color 0.2s ease, background 0.2s ease;
+        }
+        .device-card:hover .card-chevron {
+          color: #f0f6fc;
+          background: rgba(59, 130, 246, 0.16);
+        }
+        .device-card.expanded .card-chevron {
+          transform: rotate(180deg);
+          color: #60a5fa;
+          background: rgba(59, 130, 246, 0.18);
+        }
+        .device-details {
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+          padding-top: 12px;
+          border-top: 1px solid rgba(255, 255, 255, 0.06);
         }
         .product-img-box {
           width: 56px;
@@ -558,17 +596,35 @@ class DomolinkTuyaPanel extends HTMLElement {
         .device-sub {
           display: flex;
           align-items: center;
+          flex-wrap: wrap;
           gap: 6px;
           font-size: 12px;
           color: #8b949e;
-          margin-top: 2px;
+          margin-top: 4px;
         }
         .brand-badge {
-          background: rgba(255, 255, 255, 0.08);
-          padding: 2px 6px;
-          border-radius: 4px;
-          font-size: 11px;
+          background: rgba(148, 163, 184, 0.15);
+          color: #e2e8f0;
+          border: 1px solid rgba(148, 163, 184, 0.28);
+          padding: 1px 7px;
+          border-radius: 999px;
+          font-size: 10px;
+          font-weight: 700;
+          letter-spacing: 0.02em;
         }
+        .brand-badge.brand-tuya { background: rgba(249, 115, 22, 0.16); color: #fb923c; border-color: rgba(249, 115, 22, 0.35); }
+        .brand-badge.brand-smartlife { background: rgba(14, 165, 233, 0.16); color: #38bdf8; border-color: rgba(14, 165, 233, 0.35); }
+        .brand-badge.brand-calex { background: rgba(168, 85, 247, 0.16); color: #c084fc; border-color: rgba(168, 85, 247, 0.35); }
+        .brand-badge.brand-konyks { background: rgba(16, 185, 129, 0.16); color: #34d399; border-color: rgba(16, 185, 129, 0.35); }
+        .brand-badge.brand-lsc { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border-color: rgba(245, 158, 11, 0.35); }
+        .brand-badge.brand-nedis { background: rgba(99, 102, 241, 0.16); color: #818cf8; border-color: rgba(99, 102, 241, 0.35); }
+        .brand-badge.brand-lidl { background: rgba(234, 179, 8, 0.16); color: #fde047; border-color: rgba(234, 179, 8, 0.35); }
+        .brand-badge.brand-thanks { background: rgba(236, 72, 153, 0.16); color: #f472b6; border-color: rgba(236, 72, 153, 0.35); }
+        .brand-badge.brand-avidsen { background: rgba(20, 184, 166, 0.16); color: #2dd4bf; border-color: rgba(20, 184, 166, 0.35); }
+        .brand-badge.brand-woox { background: rgba(6, 182, 212, 0.16); color: #22d3ee; border-color: rgba(6, 182, 212, 0.35); }
+        .brand-badge.brand-denver { background: rgba(239, 68, 68, 0.16); color: #f87171; border-color: rgba(239, 68, 68, 0.35); }
+        .brand-badge.brand-princess { background: rgba(244, 63, 94, 0.16); color: #fb7185; border-color: rgba(244, 63, 94, 0.35); }
+        .brand-badge.brand-klarstein { background: rgba(132, 204, 22, 0.16); color: #a3e635; border-color: rgba(132, 204, 22, 0.35); }
         .status-dot {
           width: 8px;
           height: 8px;
@@ -1073,10 +1129,31 @@ class DomolinkTuyaPanel extends HTMLElement {
     `;
   }
 
+  _formatAccountBadge(brandName) {
+    const raw = String(brandName || "Tuya");
+    const low = raw.toLowerCase();
+    if (low.includes("smart life")) return { label: "Smart Life", cls: "brand-smartlife" };
+    if (low.includes("tuya")) return { label: "Tuya", cls: "brand-tuya" };
+    if (low.includes("calex")) return { label: "Calex", cls: "brand-calex" };
+    if (low.includes("konyks")) return { label: "Konyks", cls: "brand-konyks" };
+    if (low.includes("lsc")) return { label: "LSC", cls: "brand-lsc" };
+    if (low.includes("nedis")) return { label: "Nedis", cls: "brand-nedis" };
+    if (low.includes("lidl")) return { label: "Lidl", cls: "brand-lidl" };
+    if (low.includes("thank")) return { label: "Thank's", cls: "brand-thanks" };
+    if (low.includes("avidsen")) return { label: "Avidsen", cls: "brand-avidsen" };
+    if (low.includes("woox")) return { label: "Woox", cls: "brand-woox" };
+    if (low.includes("denver")) return { label: "Denver", cls: "brand-denver" };
+    if (low.includes("princess")) return { label: "Princess", cls: "brand-princess" };
+    if (low.includes("klarstein")) return { label: "Klarstein", cls: "brand-klarstein" };
+    return { label: raw.replace(/\s*\(.*?\)\s*/g, "").trim() || raw, cls: "" };
+  }
+
   _renderDeviceCard(dev) {
     const rawDps = dev.raw_dps || {};
     const parsedDps = dev.parsed_dps || {};
+    const isCardExpanded = this._expandedCards.has(dev.id);
     const isExpanded = this._expandedDps.has(dev.id);
+    const acctBadge = this._formatAccountBadge(dev.brand_name);
 
     // Default icon by type
     const fallbackIcons = {
@@ -1091,9 +1168,9 @@ class DomolinkTuyaPanel extends HTMLElement {
     const typeIcon = fallbackIcons[dev.device_type] || "📱";
 
     return `
-      <div class="device-card" data-device-id="${dev.id}">
-        <!-- Device Top Header -->
-        <div class="device-top">
+      <div class="device-card ${isCardExpanded ? "expanded" : ""}" data-device-id="${dev.id}">
+        <!-- Device Top Header (Accordion Trigger) -->
+        <div class="device-top" data-toggle-card="${dev.id}" role="button" aria-expanded="${isCardExpanded ? "true" : "false"}">
           <div class="product-img-box ${dev.icon_url ? "has-photo" : ""}">
             ${dev.icon_url ? `
               <img src="${this._escapeHtml(dev.icon_url)}" class="product-img" alt="${this._escapeHtml(dev.name)}" />
@@ -1104,81 +1181,86 @@ class DomolinkTuyaPanel extends HTMLElement {
           <div class="device-meta">
             <div class="device-name" title="${this._escapeHtml(dev.name)}">${this._escapeHtml(dev.name)}</div>
             <div class="device-sub">
-              <span class="brand-badge">${this._escapeHtml(dev.brand_name)}</span>
+              <span class="brand-badge ${acctBadge.cls}" title="Compte : ${this._escapeHtml(dev.brand_name || acctBadge.label)}">${this._escapeHtml(acctBadge.label)}</span>
               <div class="status-dot ${dev.online ? "online" : "offline"}" title="${dev.online ? "En ligne" : "Hors ligne"}"></div>
               ${dev.lan_active ? `<span class="lan-badge" title="Mode LAN local actif via ${this._escapeHtml(dev.lan_method || 'LAN')} (${this._escapeHtml(dev.ip || '')})">⚡ LAN · ${this._escapeHtml(dev.ip || '')}</span>` : `<span class="cloud-badge" title="Connecté via Cloud Tuya">☁️ Cloud</span>`}
             </div>
           </div>
+          <div class="card-chevron" title="${isCardExpanded ? "Replier" : "Déplier"}">▾</div>
         </div>
 
-        <!-- Controls Box Tailored to Device Type -->
-        <div class="controls-box">
-          ${this._renderControlsByType(dev, rawDps)}
-        </div>
-
-        <!-- DP Inspector Accordion -->
-        <div class="dp-inspector">
-          <button class="dp-toggle-btn" data-toggle-dps="${dev.id}">
-            <span>🔍 Inspecteur DPs (${Object.keys(parsedDps).length})</span>
-            <span>${isExpanded ? "▲ Masquer" : "▼ Déplier"}</span>
-          </button>
-
-          ${isExpanded ? `
-            <table class="dp-table">
-              <thead>
-                <tr>
-                  <th>ID</th>
-                  <th>Nom / Type</th>
-                  <th>Valeur / Contrôle</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${Object.entries(parsedDps).map(([dpId, p]) => {
-                  let controlHtml = "";
-                  if (p.writable && p.type === "bool") {
-                    controlHtml = `
-                      <label class="toggle-switch" style="transform: scale(0.75); transform-origin: left center;">
-                        <input type="checkbox" class="ctrl-dp-bool" data-dev-id="${dev.id}" data-dp="${dpId}" ${p.value ? "checked" : ""} />
-                        <span class="slider-round"></span>
-                      </label>
-                    `;
-                  } else if (p.writable && p.type === "enum" && p.options && p.options.length > 0) {
-                    controlHtml = `
-                      <select class="form-select ctrl-dp-enum" data-dev-id="${dev.id}" data-dp="${dpId}" style="padding: 2px 6px; font-size: 11px;">
-                        ${p.options.map(opt => `<option value="${this._escapeHtml(opt)}" ${String(p.value) === String(opt) ? "selected" : ""}>${this._escapeHtml(opt)}</option>`).join("")}
-                      </select>
-                    `;
-                  } else if (p.writable && p.type === "value" && p.min_val !== null && p.max_val !== null) {
-                    controlHtml = `
-                      <div style="display: flex; align-items: center; gap: 6px;">
-                        <input type="range" min="${p.min_val}" max="${p.max_val}" step="${p.step || 1}" value="${p.value || 0}" class="range-slider ctrl-dp-value" data-dev-id="${dev.id}" data-dp="${dpId}" style="width: 80px;" />
-                        <span style="font-size: 11px; font-weight: 600;">${this._escapeHtml(String(p.value))} ${p.unit || ""}</span>
-                      </div>
-                    `;
-                  } else {
-                    controlHtml = `<span style="font-weight: 600;">${this._escapeHtml(String(p.value))} ${p.unit || ""}</span>`;
-                  }
-
-                  return `
-                    <tr>
-                      <td class="dp-code">${dpId}</td>
-                      <td>
-                        <div style="font-size: 11px; font-weight: 500;">${this._escapeHtml(p.name || p.code || dpId)}</div>
-                        <div style="font-size: 9px; color: #8b949e;">${this._escapeHtml(p.type)}${p.writable ? "" : " (lecture seule)"}</div>
-                      </td>
-                      <td>${controlHtml}</td>
-                    </tr>
-                  `;
-                }).join("")}
-              </tbody>
-            </table>
-            <div style="display: flex; justify-content: flex-end; margin-top: 8px;">
-              <button class="btn-action btn-export-device" data-dev-id="${dev.id}" style="font-size: 11px; padding: 4px 10px;">
-                📥 Exporter la fiche technique (JSON)
-              </button>
+        ${isCardExpanded ? `
+          <div class="device-details">
+            <!-- Controls Box Tailored to Device Type -->
+            <div class="controls-box">
+              ${this._renderControlsByType(dev, rawDps)}
             </div>
-          ` : ""}
-        </div>
+
+            <!-- DP Inspector Accordion -->
+            <div class="dp-inspector">
+              <button class="dp-toggle-btn" data-toggle-dps="${dev.id}">
+                <span>🔍 Inspecteur DPs (${Object.keys(parsedDps).length})</span>
+                <span>${isExpanded ? "▲ Masquer" : "▼ Déplier"}</span>
+              </button>
+
+              ${isExpanded ? `
+                <table class="dp-table">
+                  <thead>
+                    <tr>
+                      <th>ID</th>
+                      <th>Nom / Type</th>
+                      <th>Valeur / Contrôle</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${Object.entries(parsedDps).map(([dpId, p]) => {
+                      let controlHtml = "";
+                      if (p.writable && p.type === "bool") {
+                        controlHtml = `
+                          <label class="toggle-switch" style="transform: scale(0.75); transform-origin: left center;">
+                            <input type="checkbox" class="ctrl-dp-bool" data-dev-id="${dev.id}" data-dp="${dpId}" ${p.value ? "checked" : ""} />
+                            <span class="slider-round"></span>
+                          </label>
+                        `;
+                      } else if (p.writable && p.type === "enum" && p.options && p.options.length > 0) {
+                        controlHtml = `
+                          <select class="form-select ctrl-dp-enum" data-dev-id="${dev.id}" data-dp="${dpId}" style="padding: 2px 6px; font-size: 11px;">
+                            ${p.options.map(opt => `<option value="${this._escapeHtml(opt)}" ${String(p.value) === String(opt) ? "selected" : ""}>${this._escapeHtml(opt)}</option>`).join("")}
+                          </select>
+                        `;
+                      } else if (p.writable && p.type === "value" && p.min_val !== null && p.max_val !== null) {
+                        controlHtml = `
+                          <div style="display: flex; align-items: center; gap: 6px;">
+                            <input type="range" min="${p.min_val}" max="${p.max_val}" step="${p.step || 1}" value="${p.value || 0}" class="range-slider ctrl-dp-value" data-dev-id="${dev.id}" data-dp="${dpId}" style="width: 80px;" />
+                            <span style="font-size: 11px; font-weight: 600;">${this._escapeHtml(String(p.value))} ${p.unit || ""}</span>
+                          </div>
+                        `;
+                      } else {
+                        controlHtml = `<span style="font-weight: 600;">${this._escapeHtml(String(p.value))} ${p.unit || ""}</span>`;
+                      }
+
+                      return `
+                        <tr>
+                          <td class="dp-code">${dpId}</td>
+                          <td>
+                            <div style="font-size: 11px; font-weight: 500;">${this._escapeHtml(p.name || p.code || dpId)}</div>
+                            <div style="font-size: 9px; color: #8b949e;">${this._escapeHtml(p.type)}${p.writable ? "" : " (lecture seule)"}</div>
+                          </td>
+                          <td>${controlHtml}</td>
+                        </tr>
+                      `;
+                    }).join("")}
+                  </tbody>
+                </table>
+                <div style="display: flex; justify-content: flex-end; margin-top: 8px;">
+                  <button class="btn-action btn-export-device" data-dev-id="${dev.id}" style="font-size: 11px; padding: 4px 10px;">
+                    📥 Exporter la fiche technique (JSON)
+                  </button>
+                </div>
+              ` : ""}
+            </div>
+          </div>
+        ` : ""}
       </div>
     `;
   }
@@ -1441,6 +1523,19 @@ class DomolinkTuyaPanel extends HTMLElement {
         this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true }));
       };
     }
+
+    // Device Card Accordion Toggle
+    root.querySelectorAll("[data-toggle-card]").forEach((hdr) => {
+      hdr.onclick = () => {
+        const devId = hdr.dataset.toggleCard;
+        if (this._expandedCards.has(devId)) {
+          this._expandedCards.delete(devId);
+        } else {
+          this._expandedCards.add(devId);
+        }
+        this.render();
+      };
+    });
 
     // Safe camera image fallback without inline onerror attribute
     root.querySelectorAll("img.camera-img[data-fallback-src]").forEach((img) => {
