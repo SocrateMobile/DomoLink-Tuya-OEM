@@ -249,9 +249,12 @@ def test_coordinator_auto_reloads_when_new_device_paired() -> None:
     """coordinator must schedule entry reload when a newly paired device appears after initial setup."""
     src = (COMP_DIR / "coordinator.py").read_text(encoding="utf-8")
     init_src = (COMP_DIR / "__init__.py").read_text(encoding="utf-8")
+    flow_src = (COMP_DIR / "config_flow.py").read_text(encoding="utf-8")
     assert "_maybe_reload_for_new_devices" in src
     assert "async_reload(self.entry_id)" in src
     assert "entry_id=entry.entry_id" in init_src
+    assert "mobile_clients_cache" in init_src
+    assert "mobile_clients_cache" in flow_src
 
 
 

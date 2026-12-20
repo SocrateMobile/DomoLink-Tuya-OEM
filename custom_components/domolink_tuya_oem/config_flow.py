@@ -106,6 +106,10 @@ class TuyaOEMConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 # Test device discovery and local keys extraction
                 devices = await client.get_devices()
                 _LOGGER.info("Mobile login OK: %d appareil(s) découverts pour %s", len(devices), username)
+                # Cache authenticated client so async_setup_entry reuses the session without a 2nd immediate login
+                self.hass.data.setdefault(DOMAIN, {}).setdefault("mobile_clients_cache", {})[
+                    f"{brand}_{username.lower()}"
+                ] = client
             except TuyaOEMBrandRestrictedError as err:
                 _LOGGER.warning("OEM brand restricted mobile access: %s", err)
                 errors["base"] = "brand_restricted"

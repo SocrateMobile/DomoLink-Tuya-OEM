@@ -157,13 +157,28 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         country_code = data.get(CONF_COUNTRY_CODE, DEFAULT_COUNTRY_CODE)
 
         session = async_get_clientsession(hass)
-        mobile_client = TuyaOEMMobileClient(
-            brand_key=brand_key,
-            username=username,
-            password=password,
-            country_code=country_code,
-            session=session,
-        )
+        cache_bucket = hass.data.setdefault(DOMAIN, {}).setdefault("mobile_clients_cache", {})
+        cache_key = f"{brand_key}_{username.strip().lower()}"
+        cached_client = cache_bucket.get(cache_key)
+        if (
+            cached_client is not None
+            and getattr(cached_client, "password", None) == password
+            and getattr(cached_client, "country_code", None) == str(country_code).strip()
+            and getattr(cached_client, "session_data", None) is not None
+            and getattr(cached_client, "_client", None) is not None
+        ):
+            mobile_client = cached_client
+            mobile_client._session = session
+            _LOGGER.debug("Réutilisation de la session mobile en cache pour %s (%s)", brand_name, username)
+        else:
+            mobile_client = TuyaOEMMobileClient(
+                brand_key=brand_key,
+                username=username,
+                password=password,
+                country_code=country_code,
+                session=session,
+            )
+            cache_bucket[cache_key] = mobile_client
 
         coordinator = TuyaOEMDataCoordinator(
             hass,
@@ -281,7 +296,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 await entry_data["mobile_client"].close()
 
         # If no active entries remain, remove panel
-        active_entries = [k for k in hass.data[DOMAIN].keys() if not k.endswith("_registered")]
+        active_entries = [
+            k for k, v in hass.data[DOMAIN].items()
+            if isinstance(v, dict) and "coordinator" in v
+        ]
         if not active_entries:
             try:
                 frontend.async_remove_panel(hass, PANEL_URL)
