@@ -294,6 +294,11 @@ def test_v3_phase_b64_decoder_and_panel_widgets() -> None:
     coord_src = (COMP_DIR / "coordinator.py").read_text(encoding="utf-8")
     assert "_apply_optimistic_dps" in coord_src
     assert 'dev["caps"] = parse_device_capabilities(dev, self.overrides)' in coord_src
+    assert 'if d.get("online", True)' in coord_src
+
+    api_src = (COMP_DIR / "tuya_api.py").read_text(encoding="utf-8")
+    assert "_cached_product_refs" in api_src
+    assert "_cached_meta_ts" in api_src
 
 
 

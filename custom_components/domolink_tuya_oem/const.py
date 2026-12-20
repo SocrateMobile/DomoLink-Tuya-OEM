@@ -25,7 +25,7 @@ CONF_IP_ADDRESS = "ip_address"
 CONF_PROTOCOL_VERSION = "protocol_version"
 CONF_DEVICE_NAME = "device_name"
 
-DEFAULT_SCAN_INTERVAL = 30  # seconds
+DEFAULT_SCAN_INTERVAL = 15  # seconds (lightweight cached polling)
 
 ENDPOINTS = {
     "Europe (openapi.tuyaeu.com)": "https://openapi.tuyaeu.com",
@@ -246,4 +246,4 @@ PANEL_ICON = "mdi:home-lightning-bolt"
 PANEL_URL = "domolink_tuya"
 CONF_SHOW_SIDEBAR_PANEL = "show_sidebar_panel"
 DEFAULT_SHOW_SIDEBAR_PANEL = True
-VERSION = "3.0.1"
+VERSION = "3.1.0"

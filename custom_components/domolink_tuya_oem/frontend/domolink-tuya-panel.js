@@ -121,6 +121,15 @@ class DomolinkTuyaPanel extends HTMLElement {
 
   async _sendRawDp(deviceId, code, val) {
     if (!this._hass) return;
+    // Optimistic UI update: reflect new DP state immediately (0 ms perceived latency)
+    const dev = (this._dashboardData.devices || []).find((d) => d.id === deviceId);
+    if (dev) {
+      if (dev.raw_dps) dev.raw_dps[String(code)] = val;
+      if (dev.parsed_dps && dev.parsed_dps[String(code)]) {
+        dev.parsed_dps[String(code)].value = val;
+      }
+      this.render();
+    }
     try {
       const res = await this._hass.callWS({
         type: "domolink_tuya_oem/send_dp_command",
@@ -129,11 +138,14 @@ class DomolinkTuyaPanel extends HTMLElement {
         value: val,
       });
       if (res && res.success) {
-        this._showToast(`DP ${code} mis à jour avec succès`);
+        this._fetchDashboard(true);
+      } else {
+        this._showToast(`❌ Échec commande DP ${code}`);
         await this._fetchDashboard(true);
       }
     } catch (e) {
       this._showToast(`❌ Erreur DP: ${e.message || e}`);
+      await this._fetchDashboard(true);
     }
   }
 
@@ -490,7 +502,47 @@ class DomolinkTuyaPanel extends HTMLElement {
           border-color: #3b82f6;
         }
 
-        /* Device Grid */
+        /* Device Grid & Category Sections */
+        .category-section {
+          margin-bottom: 22px;
+        }
+        .category-section:last-child {
+          margin-bottom: 0;
+        }
+        .category-section-header {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          margin: 0 0 12px 2px;
+          padding-bottom: 8px;
+          border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .cat-icon-badge {
+          width: 30px;
+          height: 30px;
+          border-radius: 10px;
+          background: rgba(59, 130, 246, 0.14);
+          border: 1px solid rgba(59, 130, 246, 0.28);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 16px;
+          flex-shrink: 0;
+        }
+        .cat-title {
+          font-size: 14px;
+          font-weight: 700;
+          color: #f0f6fc;
+          letter-spacing: 0.01em;
+        }
+        .cat-count-pill {
+          background: rgba(255, 255, 255, 0.08);
+          color: #94a3b8;
+          border-radius: 999px;
+          padding: 2px 8px;
+          font-size: 11px;
+          font-weight: 700;
+        }
         .device-grid {
           display: grid;
           grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
@@ -1351,18 +1403,66 @@ class DomolinkTuyaPanel extends HTMLElement {
       </div>
 
       <!-- Devices Grid -->
-      ${devices.length === 0 ? `
+      <div id="devices-container">
+        ${this._renderGroupedDevices(devices)}
+      </div>
+    `;
+  }
+
+  _renderGroupedDevices(devices) {
+    if (!devices || devices.length === 0) {
+      return `
         <div class="glass-panel" style="text-align: center; padding: 60px 20px;">
           <div style="font-size: 40px; margin-bottom: 12px;">🔍</div>
           <div style="font-size: 16px; font-weight: 600;">Aucun appareil correspondant</div>
           <div style="color: #8b949e; margin-top: 6px;">Vérifiez vos filtres ou ajoutez un compte depuis l'onglet Paramètres.</div>
         </div>
-      ` : `
+      `;
+    }
+
+    if (this._selectedCategory !== "all") {
+      return `
         <div class="device-grid">
           ${devices.map((dev) => this._renderDeviceCard(dev)).join("")}
         </div>
-      `}
-    `;
+      `;
+    }
+
+    const catDefs = [
+      { key: "light", icon: "💡", label: "Éclairages" },
+      { key: "switch", icon: "🔌", label: "Prises & Switchs" },
+      { key: "cover", icon: "🪟", label: "Volets & Stores" },
+      { key: "climate", icon: "❄️", label: "Climatisation & Chauffage" },
+      { key: "camera", icon: "📹", label: "Caméras" },
+      { key: "sensor", icon: "🌡️", label: "Capteurs" },
+      { key: "security", icon: "🛡️", label: "Sécurité" },
+      { key: "other", icon: "📱", label: "Autres appareils" },
+    ];
+    const knownKeys = new Set(catDefs.map((c) => c.key));
+    const groups = new Map(catDefs.map((c) => [c.key, []]));
+    for (const dev of devices) {
+      const k = knownKeys.has(dev.device_type) ? dev.device_type : "other";
+      groups.get(k).push(dev);
+    }
+
+    return catDefs
+      .filter((c) => (groups.get(c.key) || []).length > 0)
+      .map((c) => {
+        const items = groups.get(c.key);
+        return `
+          <section class="category-section" data-cat-section="${c.key}">
+            <div class="category-section-header">
+              <span class="cat-icon-badge">${c.icon}</span>
+              <span class="cat-title">${c.label}</span>
+              <span class="cat-count-pill">${items.length}</span>
+            </div>
+            <div class="device-grid">
+              ${items.map((dev) => this._renderDeviceCard(dev)).join("")}
+            </div>
+          </section>
+        `;
+      })
+      .join("");
   }
 
   _decodePhaseB64(b64) {
@@ -2538,10 +2638,10 @@ class DomolinkTuyaPanel extends HTMLElement {
     if (searchInput) {
       searchInput.oninput = (e) => {
         this._searchQuery = e.target.value;
-        const grid = root.querySelector(".device-grid");
-        if (grid) {
+        const container = root.querySelector("#devices-container");
+        if (container) {
           const filtered = this._filterDevices(this._dashboardData.devices || []);
-          grid.innerHTML = filtered.map((d) => this._renderDeviceCard(d)).join("");
+          container.innerHTML = this._renderGroupedDevices(filtered);
           this._bindDynamicControls();
         }
       };

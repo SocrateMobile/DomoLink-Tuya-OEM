@@ -83,7 +83,7 @@ def test_manifest_structure_and_version():
 
     assert manifest["domain"] == "domolink_tuya_oem"
     assert manifest["name"] == "DomoLink Tuya OEM Multi-Brand"
-    assert manifest["version"].startswith("3.0.")
+    assert manifest["version"].startswith("3.1.")
     assert "@SocrateMobile" in manifest["codeowners"]
     assert "tuya-mobile>=1.2.0" in manifest["requirements"]
     assert any("tinytuya" in req for req in manifest["requirements"])
@@ -520,7 +520,7 @@ def test_platforms_include_number_and_select():
     const_spec.loader.exec_module(const)
     assert "number" in const.PLATFORMS
     assert "select" in const.PLATFORMS
-    assert const.VERSION == "3.0.1"
+    assert const.VERSION == "3.1.0"
 
 
 def test_tinytuya_local_device_integration():

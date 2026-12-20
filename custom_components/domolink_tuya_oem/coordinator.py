@@ -285,12 +285,12 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
                         if isinstance(resp, dict) and resp:
                             local_results[d_id] = resp
 
-                # Parallel mobile cloud status fetch for devices missing DPs (not polled via LAN)
+                # Parallel mobile cloud status fetch ONLY for ONLINE devices missing DPs (never hammer offline devices)
                 mobile_status_results: dict[str, dict[str, Any]] = {}
                 missing_dp_ids = [
                     d["id"]
                     for d in raw_devices
-                    if d.get("id") not in local_results and not (d.get("dps") or {})
+                    if d.get("online", True) and d.get("id") not in local_results and not (d.get("dps") or {})
                 ]
                 if missing_dp_ids:
                     sem_mob = asyncio.Semaphore(8)

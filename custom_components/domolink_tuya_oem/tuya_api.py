@@ -328,6 +328,12 @@ class TuyaOEMMobileClient:
         self._device_gw_map: dict[str, str] = {}
         self._device_code_to_dp: dict[str, dict[str, str]] = {}
         self._last_login_ts: float = 0.0
+        # Metadata caches (homes, product schemas, room map, local keys) to avoid redundant heavy Cloud calls
+        self._cached_gids: list[Any] = []
+        self._cached_product_refs: dict[str, dict[str, Any]] = {}
+        self._cached_room_map: dict[str, str] = {}
+        self._cached_meta_ts: float = 0.0
+        self._cached_local_keys_ts: float = 0.0
 
     async def _get_session(self) -> aiohttp.ClientSession:
         """Return aiohttp session with proper SSL CA certificates."""
@@ -460,27 +466,33 @@ class TuyaOEMMobileClient:
             discovered: dict[str, dict[str, Any]] = {}
             session_invalid = False
 
-            # 1. Query homes and group device lists
+            # 1. Query homes, product schemas, room maps (cached 10 min) and live device lists
             try:
-                home_apis = ["m.life.home.space.list", "tuya.m.home.space.list", "m.life.home.list"]
-                homes_raw = None
-                for api in home_apis:
-                    try:
-                        homes_raw = await self._client._call(api, {})
-                        if homes_raw:
-                            break
-                    except Exception as e:
-                        err_up = str(e).upper()
-                        if "SESSION" in err_up or "NOT_LOGIN" in err_up or "LOGIN_REQUIRED" in err_up:
-                            session_invalid = True
-                        _LOGGER.debug("API %s: %s", api, e)
+                now_mono = time.monotonic()
+                meta_stale = (now_mono - self._cached_meta_ts) > 600.0 or not self._cached_gids
 
-                gids: set[Any] = set()
-                if homes_raw:
-                    for obj in _walk(homes_raw):
-                        gid = obj.get("gid") or obj.get("groupId") or obj.get("homeId") or obj.get("id")
-                        if gid and str(gid).isdigit():
-                            gids.add(gid)
+                if meta_stale:
+                    home_apis = ["m.life.home.space.list", "tuya.m.home.space.list", "m.life.home.list"]
+                    homes_raw = None
+                    for api in home_apis:
+                        try:
+                            homes_raw = await self._client._call(api, {})
+                            if homes_raw:
+                                break
+                        except Exception as e:
+                            err_up = str(e).upper()
+                            if "SESSION" in err_up or "NOT_LOGIN" in err_up or "LOGIN_REQUIRED" in err_up:
+                                session_invalid = True
+                            _LOGGER.debug("API %s: %s", api, e)
+
+                    gids_set: set[Any] = set()
+                    if homes_raw:
+                        for obj in _walk(homes_raw):
+                            gid = obj.get("gid") or obj.get("groupId") or obj.get("homeId") or obj.get("id")
+                            if gid and str(gid).isdigit():
+                                gids_set.add(gid)
+                    if gids_set:
+                        self._cached_gids = list(gids_set)
 
                 device_apis = [
                     ("m.life.my.group.device.list", "2.2"),
@@ -489,13 +501,15 @@ class TuyaOEMMobileClient:
                     ("tuya.m.my.group.device.list", "1.0"),
                 ]
 
-                target_gids = list(gids) if gids else [0]
-                product_refs: dict[str, dict[str, Any]] = {}
-                dev_room_map: dict[str, str] = {}
+                target_gids = list(self._cached_gids) if self._cached_gids else [0]
+                product_refs: dict[str, dict[str, Any]] = dict(self._cached_product_refs)
+                dev_room_map: dict[str, str] = dict(self._cached_room_map)
 
-                for gid in target_gids:
-                    # 1a. Fetch official product schemas, categories, and localized DP labels (1 call per home)
-                    if gid:
+                if meta_stale:
+                    for gid in target_gids:
+                        if not gid:
+                            continue
+                        # 1a. Fetch official product schemas, categories, and localized DP labels (cached 10 min)
                         for ref_ver in ("5.0", "2.0"):
                             try:
                                 ref_resp = await self._client._call(
@@ -515,7 +529,7 @@ class TuyaOEMMobileClient:
                             except Exception as ref_err:
                                 _LOGGER.debug("ref.info.my.list v%s (gid %s): %s", ref_ver, gid, ref_err)
 
-                        # 1b. Fetch home room mapping
+                        # 1b. Fetch home room mapping (cached 10 min)
                         try:
                             room_resp = await self._client._call(
                                 "m.life.group.room.map.get",
@@ -535,14 +549,22 @@ class TuyaOEMMobileClient:
                         except Exception as rm_err:
                             _LOGGER.debug("room.map.get (gid %s): %s", gid, rm_err)
 
+                    self._cached_product_refs = product_refs
+                    self._cached_room_map = dev_room_map
+                    if self._cached_gids:
+                        self._cached_meta_ts = now_mono
+
+                for gid in target_gids:
                     for api, ver in device_apis:
                         try:
                             payload = {"gid": gid, "homeId": gid} if gid else {}
                             resp = await self._client._call(api, payload, version=ver)
+                            found_in_api = False
                             if resp:
                                 for obj in _walk(resp):
                                     dev_id = obj.get("devId") or obj.get("deviceId") or obj.get("id")
                                     if dev_id and isinstance(dev_id, str) and len(dev_id) >= 10:
+                                        found_in_api = True
                                         if dev_id not in discovered:
                                             p_bean = obj.get("productBean") or {}
                                             dp_info = obj.get("dataPointInfo") or {}
@@ -625,14 +647,21 @@ class TuyaOEMMobileClient:
                                                 "online": obj.get("isOnline") if "isOnline" in obj else obj.get("cloudOnline", True),
                                                 "dps": dps,
                                             }
+                            if found_in_api or (isinstance(resp, dict) and resp.get("success") is True):
+                                break
                         except Exception as dev_err:
                             _LOGGER.debug("API %s (ver %s, gid %s) error: %s", api, ver, gid, dev_err)
             except Exception as e:
                 _LOGGER.debug("Direct mobile device traversal failed (tentative %d): %s", attempt + 1, e)
 
-            # 2. Enrich missing local keys or fallback to get_local_keys
-            missing_local_keys = not discovered or any(not d.get("local_key") for d in discovered.values())
+            # 2. Enrich missing local keys (throttled to once every 10 min once devices exist)
+            now_lk = time.monotonic()
+            missing_local_keys = (not discovered) or (
+                (now_lk - self._cached_local_keys_ts) > 600.0
+                and any(not d.get("local_key") for d in discovered.values())
+            )
             if missing_local_keys:
+                self._cached_local_keys_ts = now_lk
                 try:
                     records = await self._client.get_local_keys([])
                     for r in records:
