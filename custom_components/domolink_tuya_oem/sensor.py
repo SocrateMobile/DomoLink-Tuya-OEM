@@ -151,6 +151,7 @@ async def async_setup_entry(
         dev_type = classify_device(dev_data)
         dps = dev_data.get("dps_status", {})
 
+        created_codes: set[str] = set()
         for code, conf in SENSOR_TYPES.items():
             if code in dps:
                 val = dps[code]
@@ -162,6 +163,7 @@ async def async_setup_entry(
                     continue
 
                 entities.append(TuyaOEMSensor(coordinator, dev_id, code, conf, brand_name))
+                created_codes.add(str(code))
 
         # Numeric DPs on temperature/humidity sensors (e.g. Konyks Termo / wsdcg: 1=temp, 2=humidity, 4=battery)
         if dev_type == "sensor":
@@ -198,6 +200,34 @@ async def async_setup_entry(
                     if num_code == "4" and ("battery_percentage" in dps or "battery" in dps):
                         continue
                     entities.append(TuyaOEMSensor(coordinator, dev_id, num_code, num_conf, brand_name))
+                    created_codes.add(num_code)
+
+        # Dynamic schema-driven read-only sensors (e.g. cat weight, litter bin level, usage count, etc.)
+        caps = dev_data.get("caps") or {}
+        schema_specs = caps.get("schema_specs") or {}
+        dp_names = dev_data.get("dp_names") or {}
+        for spec_id, spec in schema_specs.items():
+            if getattr(spec, "writable", True):
+                continue
+            dp_type = getattr(spec, "dp_type", "string")
+            if dp_type not in ("value", "enum", "string"):
+                continue
+            dp_key = str(getattr(spec, "dp_id", spec_id))
+            spec_code = str(getattr(spec, "code", dp_key))
+            if dp_key in created_codes or spec_code in created_codes:
+                continue
+            scale_pow = int(getattr(spec, "scale", 0) or 0)
+            scale_factor = (1.0 / (10**scale_pow)) if scale_pow > 0 else 1.0
+            label = dp_names.get(spec_code) or dp_names.get(dp_key) or getattr(spec, "name", None) or spec_code
+            dyn_conf = {
+                "name": str(label),
+                "device_class": None,
+                "state_class": SensorStateClass.MEASUREMENT if dp_type == "value" else None,
+                "unit": getattr(spec, "unit", None) or None,
+                "scale": scale_factor,
+            }
+            entities.append(TuyaOEMSensor(coordinator, dev_id, dp_key, dyn_conf, brand_name))
+            created_codes.add(dp_key)
 
     async_add_entities(entities)
 

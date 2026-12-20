@@ -112,6 +112,7 @@ async def ws_get_dashboard(
                 "product_name": dev.get("product_name") or "Tuya OEM",
                 "brand_name": brand_name,
                 "category": dev.get("category", ""),
+                "room_name": dev.get("room_name") or "",
                 "device_type": caps.get("device_type") or dev.get("device_type") or "switch",
                 "icon_url": dev.get("icon_url") or "",
                 "online": is_online,

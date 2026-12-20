@@ -84,6 +84,7 @@ async def async_setup_entry(
 
         # 3. Standard switches & sockets
         device_entities: list[TuyaOEMSwitch] = []
+        created_dp_codes: set[str] = set()
         for code in SWITCH_DP_CODES:
             if code in dps:
                 # If code is '20' on switch, it's voltage not a switch!
@@ -93,6 +94,22 @@ async def async_setup_entry(
                     device_entities.append(
                         TuyaOEMSwitch(coordinator, dev_id, code, brand_name, custom_name=c_name)
                     )
+                    created_dp_codes.add(str(code))
+
+        # 4. Dynamic schema-driven writable boolean switches (litter box, heaters, locks, etc.)
+        caps = dev_data.get("caps") or {}
+        schema_specs = caps.get("schema_specs") or {}
+        for spec_id, spec in schema_specs.items():
+            if getattr(spec, "dp_type", None) != "bool" or not getattr(spec, "writable", False):
+                continue
+            dp_key = str(getattr(spec, "dp_id", spec_id))
+            if dp_key in created_dp_codes or getattr(spec, "code", "") in created_dp_codes:
+                continue
+            label = dp_names.get(getattr(spec, "code", "")) or dp_names.get(dp_key) or getattr(spec, "name", None) or getattr(spec, "code", dp_key)
+            device_entities.append(
+                TuyaOEMSwitch(coordinator, dev_id, dp_key, brand_name, custom_name=str(label))
+            )
+            created_dp_codes.add(dp_key)
 
         # Fallback: if device is not a light, not a camera, and had no standard switch DPs, create a primary switch
         if not device_entities and dev_type == "switch":

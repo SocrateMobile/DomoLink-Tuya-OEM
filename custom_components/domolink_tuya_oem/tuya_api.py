@@ -482,7 +482,51 @@ class TuyaOEMMobileClient:
                 ]
 
                 target_gids = list(gids) if gids else [0]
+                product_refs: dict[str, dict[str, Any]] = {}
+                dev_room_map: dict[str, str] = {}
+
                 for gid in target_gids:
+                    # 1a. Fetch official product schemas, categories, and localized DP labels (1 call per home)
+                    if gid:
+                        for ref_ver in ("5.0", "2.0"):
+                            try:
+                                ref_resp = await self._client._call(
+                                    "tuya.m.device.ref.info.my.list",
+                                    {"gid": gid},
+                                    version=ref_ver,
+                                )
+                                ref_items = ref_resp.get("result") if isinstance(ref_resp, dict) else None
+                                if isinstance(ref_items, list) and ref_items:
+                                    for item in ref_items:
+                                        if not isinstance(item, dict):
+                                            continue
+                                        pid = str(item.get("id") or item.get("productId") or "")
+                                        if pid:
+                                            product_refs[pid] = item
+                                    break
+                            except Exception as ref_err:
+                                _LOGGER.debug("ref.info.my.list v%s (gid %s): %s", ref_ver, gid, ref_err)
+
+                        # 1b. Fetch home room mapping
+                        try:
+                            room_resp = await self._client._call(
+                                "m.life.group.room.map.get",
+                                {"gid": gid},
+                                version="1.0",
+                            )
+                            room_res = room_resp.get("result") if isinstance(room_resp, dict) else None
+                            if isinstance(room_res, dict):
+                                rooms_by_id: dict[str, str] = {}
+                                for rm in room_res.get("rooms") or []:
+                                    if isinstance(rm, dict) and rm.get("roomId") is not None and rm.get("name"):
+                                        rooms_by_id[str(rm["roomId"])] = str(rm["name"])
+                                for dev_k, rm_id in (room_res.get("roomGroupMap") or {}).items():
+                                    r_name = rooms_by_id.get(str(rm_id))
+                                    if r_name:
+                                        dev_room_map[str(dev_k)] = r_name
+                        except Exception as rm_err:
+                            _LOGGER.debug("room.map.get (gid %s): %s", gid, rm_err)
+
                     for api, ver in device_apis:
                         try:
                             payload = {"gid": gid, "homeId": gid} if gid else {}
@@ -494,12 +538,29 @@ class TuyaOEMMobileClient:
                                         if dev_id not in discovered:
                                             p_bean = obj.get("productBean") or {}
                                             dp_info = obj.get("dataPointInfo") or {}
-                                            cat = obj.get("category") or p_bean.get("category") or ""
-                                            p_name = obj.get("productName") or p_bean.get("name") or f"{self.brand_key.upper()} Device"
+                                            pid = str(obj.get("productId") or p_bean.get("id") or "")
+                                            ref = product_refs.get(pid, {})
+                                            ref_schema_info = ref.get("schemaInfo") if isinstance(ref.get("schemaInfo"), dict) else {}
+                                            cat = obj.get("category") or p_bean.get("category") or ref.get("category") or ""
+                                            p_name = obj.get("productName") or p_bean.get("name") or ref.get("categoryCode") or f"{self.brand_key.upper()} Device"
                                             dps = obj.get("dps") or dp_info.get("dps") or {}
                                             icon_url = obj.get("iconUrl") or obj.get("icon") or p_bean.get("iconUrl") or p_bean.get("icon") or ""
-                                            dp_names = obj.get("dpName") or obj.get("dpsName") or dp_info.get("dpName") or {}
-                                            schema_info = obj.get("schemaInfo") or p_bean.get("schemaInfo") or obj.get("schema")
+                                            dp_names = dict(obj.get("dpName") or obj.get("dpsName") or dp_info.get("dpName") or {})
+                                            # Enrich dp_names with localized displayMsgs from shortcut
+                                            shortcut = ref.get("shortcut") if isinstance(ref.get("shortcut"), dict) else {}
+                                            disp_msgs = shortcut.get("displayMsgs") if isinstance(shortcut.get("displayMsgs"), dict) else {}
+                                            for mk, mv in disp_msgs.items():
+                                                if isinstance(mk, str) and mk.startswith("dp_") and isinstance(mv, str):
+                                                    code_key = mk[3:]
+                                                    if code_key and code_key not in dp_names:
+                                                        dp_names[code_key] = mv
+                                            schema_info = (
+                                                obj.get("schemaInfo")
+                                                or p_bean.get("schemaInfo")
+                                                or obj.get("schema")
+                                                or ref_schema_info.get("schema")
+                                                or ref.get("schemaInfo")
+                                            )
                                             
                                             # Strict separation between private LAN IP and public WAN IP
                                             raw_lan = obj.get("lanIp") or obj.get("localIp")
@@ -527,10 +588,11 @@ class TuyaOEMMobileClient:
                                                 "uuid": obj.get("uuid"),
                                                 "category": cat,
                                                 "product_name": p_name,
-                                                "product_id": obj.get("productId") or p_bean.get("id"),
+                                                "product_id": pid or None,
                                                 "icon_url": icon_url,
                                                 "dp_names": dp_names,
                                                 "schema_info": schema_info,
+                                                "room_name": dev_room_map.get(dev_id, ""),
                                                 "online": obj.get("isOnline") if "isOnline" in obj else obj.get("cloudOnline", True),
                                                 "dps": dps,
                                             }
