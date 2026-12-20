@@ -169,6 +169,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             hass,
             brand_name=brand_name,
             mobile_client=mobile_client,
+            entry_id=entry.entry_id,
         )
 
         try:
@@ -210,6 +211,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             brand_name=brand_name,
             local_device=local_device,
             device_meta={"name": dev_name, "product_name": f"{brand_name} Local"},
+            entry_id=entry.entry_id,
         )
 
         await coordinator.async_config_entry_first_refresh()
@@ -242,6 +244,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass,
         brand_name=brand_name,
         client=client,
+        entry_id=entry.entry_id,
     )
 
     try:

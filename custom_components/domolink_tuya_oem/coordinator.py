@@ -34,6 +34,7 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
         mobile_client: TuyaOEMMobileClient | None = None,
         local_device: TuyaLocalDevice | None = None,
         device_meta: dict[str, Any] | None = None,
+        entry_id: str | None = None,
     ) -> None:
         """Initialize coordinator."""
         super().__init__(
@@ -49,6 +50,10 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
         self.device_meta = device_meta or {}
         self.devices: dict[str, dict[str, Any]] = {}
         self.local_devices: dict[str, TuyaLocalDevice] = {}
+        self.entry_id: str | None = entry_id
+        self._initial_refresh_done: bool = False
+        self._registered_device_ids: set[str] = set()
+        self._reload_scheduled: bool = False
         domain_bucket = hass.data.setdefault(DOMAIN, {}) if hass and isinstance(getattr(hass, "data", None), dict) else {}
         if "overrides_store" not in domain_bucket:
             domain_bucket["overrides_store"] = Store[dict[str, Any]](hass, STORAGE_VERSION, STORAGE_KEY)
@@ -162,6 +167,25 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
             self.data[device_id]["name"] = caps["name"]
             self.data[device_id]["device_type"] = caps["device_type"]
             self.async_set_updated_data(self.data)
+
+    def _maybe_reload_for_new_devices(self, devices_map: dict[str, dict[str, Any]]) -> None:
+        """Auto-reload config entry when new devices are paired after initial setup (e.g. 0 -> N devices)."""
+        current_ids = set(devices_map.keys())
+        if not self._initial_refresh_done:
+            self._registered_device_ids = current_ids
+            self._initial_refresh_done = True
+            return
+
+        new_ids = current_ids - self._registered_device_ids
+        if new_ids and self.entry_id and self.hass and not self._reload_scheduled:
+            self._reload_scheduled = True
+            self._registered_device_ids.update(new_ids)
+            _LOGGER.info(
+                "Nouvel(aux) appareil(s) détecté(s) pour %s (%d nouveau(x)) — rechargement automatique des entités HA.",
+                self.brand_name,
+                len(new_ids),
+            )
+            self.hass.async_create_task(self.hass.config_entries.async_reload(self.entry_id))
 
     @property
     def _listener(self) -> Any:
@@ -312,6 +336,7 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
                     devices_map[dev_id] = dev
 
                 self.devices = devices_map
+                self._maybe_reload_for_new_devices(devices_map)
 
                 # Background LAN resolution for any devices missing verified private IP
                 if self.hass:
@@ -376,6 +401,7 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
                     devices_map[dev_id] = dev
 
                 self.devices = devices_map
+                self._maybe_reload_for_new_devices(devices_map)
 
                 # Background LAN resolution for any devices missing verified private IP
                 if self.hass:
