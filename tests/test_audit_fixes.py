@@ -277,5 +277,21 @@ def test_dp_schema_obj_type_scaling_and_french_labels() -> None:
     assert specs["3"].name == "État batterie"
 
 
+def test_v3_phase_b64_decoder_and_panel_widgets() -> None:
+    """v3.0.0: Base64 phase decoder and cover/climate/light/lock/enum widgets must be present."""
+    import base64
+    import dp_schema
+
+    # 235.0 V (0x092E), 1.500 A (0x0005DC), 352 W (0x000160)
+    payload = base64.b64encode(bytes([0x09, 0x2E, 0x00, 0x05, 0xDC, 0x00, 0x01, 0x60])).decode("ascii")
+    decoded = dp_schema.decode_tuya_phase_b64(payload)
+    assert decoded == {"voltage_v": 235.0, "current_a": 1.5, "power_w": 352.0}
+
+    panel_js = (COMP_DIR / "frontend" / "domolink-tuya-panel.js").read_text(encoding="utf-8")
+    for marker in ("ctrl-cover-btn", "ctrl-climate-step", "ctrl-mode-pill", "ctrl-lock-unlock", "_decodeTuyaHsvHex", "_decodePhaseB64"):
+        assert marker in panel_js, marker
+
+
+
 
 

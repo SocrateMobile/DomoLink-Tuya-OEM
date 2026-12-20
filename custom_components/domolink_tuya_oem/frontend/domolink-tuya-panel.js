@@ -682,6 +682,142 @@ class DomolinkTuyaPanel extends HTMLElement {
         .summary-chip.chip-hum { background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border-color: rgba(56, 189, 248, 0.3); }
         .summary-chip.chip-ok { background: rgba(16, 185, 129, 0.14); color: #34d399; border-color: rgba(16, 185, 129, 0.3); }
         .summary-chip.chip-alert { background: rgba(239, 68, 68, 0.2); color: #f87171; border-color: rgba(239, 68, 68, 0.45); }
+        .summary-chip.chip-cover { background: rgba(99, 102, 241, 0.16); color: #a5b4fc; border-color: rgba(99, 102, 241, 0.35); }
+        .summary-chip.chip-climate { background: rgba(244, 63, 94, 0.16); color: #fda4af; border-color: rgba(244, 63, 94, 0.35); }
+
+        /* Cover Controls */
+        .cover-actions {
+          display: grid;
+          grid-template-columns: repeat(3, 1fr);
+          gap: 8px;
+        }
+        .cover-btn {
+          background: rgba(255, 255, 255, 0.06);
+          border: 1px solid rgba(255, 255, 255, 0.12);
+          color: #f1f5f9;
+          border-radius: 10px;
+          padding: 9px 6px;
+          font-size: 12px;
+          font-weight: 700;
+          cursor: pointer;
+          transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+        }
+        .cover-btn:hover {
+          background: rgba(59, 130, 246, 0.22);
+          border-color: rgba(59, 130, 246, 0.5);
+        }
+        .cover-btn:active { transform: scale(0.97); }
+        .cover-btn.stop-btn {
+          background: rgba(239, 68, 68, 0.12);
+          border-color: rgba(239, 68, 68, 0.3);
+          color: #fca5a5;
+        }
+        .cover-btn.stop-btn:hover {
+          background: rgba(239, 68, 68, 0.26);
+          border-color: rgba(239, 68, 68, 0.55);
+        }
+
+        /* Climate Thermostat Stepper */
+        .climate-stepper {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          background: linear-gradient(145deg, rgba(30, 41, 59, 0.8), rgba(15, 23, 42, 0.9));
+          border: 1px solid rgba(255, 255, 255, 0.1);
+          border-radius: 12px;
+          padding: 10px 14px;
+          gap: 10px;
+        }
+        .step-btn {
+          width: 34px;
+          height: 34px;
+          border-radius: 10px;
+          border: 1px solid rgba(255, 255, 255, 0.14);
+          background: rgba(255, 255, 255, 0.07);
+          color: #f8fafc;
+          font-size: 18px;
+          font-weight: 700;
+          cursor: pointer;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          transition: background 0.15s ease, border-color 0.15s ease;
+        }
+        .step-btn:hover {
+          background: rgba(59, 130, 246, 0.25);
+          border-color: rgba(59, 130, 246, 0.5);
+        }
+        .step-display {
+          text-align: center;
+          flex: 1;
+        }
+        .step-target {
+          font-size: 22px;
+          font-weight: 800;
+          color: #f8fafc;
+          line-height: 1.1;
+        }
+        .step-sub {
+          font-size: 11px;
+          color: #94a3b8;
+          margin-top: 2px;
+        }
+
+        /* Clickable Mode / Speed Pill Selectors */
+        .mode-group {
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+        }
+        .mode-group-label {
+          font-size: 11px;
+          font-weight: 600;
+          color: #94a3b8;
+        }
+        .mode-pills {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 6px;
+        }
+        .mode-pill {
+          background: rgba(255, 255, 255, 0.05);
+          border: 1px solid rgba(255, 255, 255, 0.1);
+          color: #cbd5e1;
+          border-radius: 999px;
+          padding: 5px 11px;
+          font-size: 11px;
+          font-weight: 600;
+          cursor: pointer;
+          transition: all 0.15s ease;
+        }
+        .mode-pill:hover {
+          background: rgba(59, 130, 246, 0.18);
+          border-color: rgba(59, 130, 246, 0.4);
+          color: #f8fafc;
+        }
+        .mode-pill.active {
+          background: rgba(59, 130, 246, 0.28);
+          border-color: #60a5fa;
+          color: #ffffff;
+          box-shadow: 0 0 10px rgba(59, 130, 246, 0.25);
+        }
+
+        /* Safe Lock Unlock Button */
+        .lock-unlock-btn {
+          width: 100%;
+          background: rgba(245, 158, 11, 0.15);
+          border: 1px solid rgba(245, 158, 11, 0.4);
+          color: #fbbf24;
+          border-radius: 10px;
+          padding: 9px 12px;
+          font-size: 12px;
+          font-weight: 700;
+          cursor: pointer;
+          transition: background 0.15s ease;
+        }
+        .lock-unlock-btn:hover {
+          background: rgba(245, 158, 11, 0.28);
+        }
 
         /* Production Sensor & KPI Cards */
         .sensor-hero-grid {
@@ -1229,21 +1365,106 @@ class DomolinkTuyaPanel extends HTMLElement {
     `;
   }
 
+  _decodePhaseB64(b64) {
+    if (!b64 || typeof b64 !== "string") return null;
+    try {
+      const bin = atob(b64);
+      if (bin.length < 8) return null;
+      const b = Array.from(bin, (c) => c.charCodeAt(0));
+      return {
+        voltV: (((b[0] << 8) | b[1]) / 10).toFixed(1),
+        currentA: (((b[2] << 16) | (b[3] << 8) | b[4]) / 1000).toFixed(2),
+        powerW: ((b[5] << 16) | (b[6] << 8) | b[7]).toFixed(1),
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  _decodeTuyaHsvHex(rawColor) {
+    if (!rawColor || typeof rawColor !== "string") return "#ff9900";
+    let h = 0, s = 1, v = 1;
+    try {
+      if (rawColor.startsWith("{")) {
+        const obj = JSON.parse(rawColor);
+        h = Number(obj.h || 0);
+        s = Number(obj.s || 255) / (Number(obj.s || 0) > 255 ? 1000 : 255);
+        v = Number(obj.v || 255) / (Number(obj.v || 0) > 255 ? 1000 : 255);
+      } else if (rawColor.length === 12) {
+        // v2 hex: HHHH SSSS VVVV (0-360, 0-1000, 0-1000)
+        h = parseInt(rawColor.slice(0, 4), 16);
+        s = parseInt(rawColor.slice(4, 8), 16) / 1000;
+        v = parseInt(rawColor.slice(8, 12), 16) / 1000;
+      } else if (rawColor.length === 14) {
+        // v1 hex: RRGGBB HHHH SS VV
+        return "#" + rawColor.slice(0, 6);
+      } else {
+        return "#ff9900";
+      }
+      const c = v * s;
+      const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+      const m = v - c;
+      let r = 0, g = 0, b = 0;
+      if (h < 60) [r, g, b] = [c, x, 0];
+      else if (h < 120) [r, g, b] = [x, c, 0];
+      else if (h < 180) [r, g, b] = [0, c, x];
+      else if (h < 240) [r, g, b] = [0, x, c];
+      else if (h < 300) [r, g, b] = [x, 0, c];
+      else [r, g, b] = [c, 0, x];
+      const toHex = (n) => Math.max(0, Math.min(255, Math.round((n + m) * 255))).toString(16).padStart(2, "0");
+      return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+    } catch (_) {
+      return "#ff9900";
+    }
+  }
+
+  _translateEnumValue(val) {
+    const map = {
+      high: "Élevée", middle: "Moyenne", mid: "Moyenne", medium: "Moyenne", low: "Faible",
+      normal: "Normal", alarm: "Alerte", open: "Ouvert", close: "Fermé", stop: "Stop",
+      on: "Actif", off: "Inactif", auto: "Auto", manual: "Manuel", eco: "Éco",
+      comfort: "Confort", anti_frost: "Hors-gel", frost: "Hors-gel", heat: "Chaud",
+      cool: "Froid", cold: "Froid", dry: "Déshumid.", fan: "Ventil.", sleep: "Nuit",
+      turbo: "Turbo", strong: "Fort", white: "Blanc", colour: "Couleur", color: "Couleur",
+      scene: "Scène", music: "Musique", smart: "Smart", fresh: "Frais",
+    };
+    const low = String(val || "").toLowerCase();
+    return map[low] || (String(val).charAt(0).toUpperCase() + String(val).slice(1));
+  }
+
   _extractTelemetry(dev, rawDps) {
     const parsed = dev.parsed_dps || {};
     const out = {
       temp: null,
       tempUnit: "°C",
+      targetTemp: null,
+      targetTempDp: null,
+      targetTempScale: 1,
+      targetTempMin: 5,
+      targetTempMax: 35,
+      targetTempStep: 0.5,
+      climateMode: null,
+      climateModeDp: null,
+      climateModes: [],
       hum: null,
       batPct: null,
       batState: null,
       powerW: null,
       voltV: null,
+      currentA: null,
       energyKwh: null,
       alarm: null,
       alarmLabel: null,
       doorOpen: null,
       motion: null,
+      lockUnlocked: null,
+      unlockDp: null,
+      coverPos: null,
+      coverControlDp: null,
+      coverPosDp: null,
+      pm25: null,
+      filterLife: null,
+      brightPct: null,
       isOn: null,
       gangs: [],
     };
@@ -1297,10 +1518,50 @@ class DomolinkTuyaPanel extends HTMLElement {
       } else if (code === "cur_voltage") {
         const n = Number(val);
         if (!Number.isNaN(n)) out.voltV = (n > 400 ? n / 10 : n).toFixed(1);
-      } else if (code === "add_ele") {
+      } else if (code === "cur_current") {
+        const n = Number(val);
+        if (!Number.isNaN(n)) out.currentA = (n > 50 ? n / 1000 : n).toFixed(2);
+      } else if (code === "add_ele" || code === "total_forward_energy") {
         const n = Number(val);
         if (!Number.isNaN(n)) out.energyKwh = (n > 100 ? n * 0.01 : n).toFixed(2);
-      } else if ((code === "switch" || code === "switch_1" || code === "switch_led") && typeof val === "boolean") {
+      } else if (code === "phase_a" && typeof val === "string") {
+        const ph = this._decodePhaseB64(val);
+        if (ph) {
+          if (!out.voltV) out.voltV = ph.voltV;
+          if (!out.currentA) out.currentA = ph.currentA;
+          if (!out.powerW) out.powerW = ph.powerW;
+        }
+      } else if (code === "temp_set" || code === "heating_temp") {
+        out.targetTemp = normTemp(val);
+        out.targetTempDp = dpId;
+        const sc = (p.max_val && Number(p.max_val) > 65) ? 1 : (Math.abs(Number(rawDps[dpId] ?? val)) > 65 ? 1 : 0);
+        out.targetTempScale = sc;
+        if (p.min_val !== null && p.min_val !== undefined) out.targetTempMin = sc ? Number(p.min_val) / 10 : Number(p.min_val);
+        if (p.max_val !== null && p.max_val !== undefined) out.targetTempMax = sc ? Number(p.max_val) / 10 : Number(p.max_val);
+        out.targetTempStep = sc ? 0.5 : 1;
+      } else if ((code === "mode" || code === "work_mode") && p.writable && p.type === "enum" && Array.isArray(p.options) && p.options.length > 0) {
+        if (dev.device_type === "climate") {
+          out.climateMode = String(val ?? "");
+          out.climateModeDp = dpId;
+          out.climateModes = p.options;
+        }
+      } else if (code === "control" || code === "mach_operate") {
+        out.coverControlDp = dpId;
+      } else if (code === "percent_control" || code === "percent_state" || code === "position") {
+        const n = Number(val);
+        if (!Number.isNaN(n)) out.coverPos = Math.max(0, Math.min(100, Math.round(n)));
+        if (p.writable) out.coverPosDp = dpId;
+      } else if (code === "lock_motor_state" || code === "closed_opened") {
+        out.lockUnlocked = Boolean(val);
+      } else if (code === "remote_no_dp_key" || code === "unlock_ble") {
+        out.unlockDp = dpId;
+      } else if (code === "pm25") {
+        const n = Number(val);
+        if (!Number.isNaN(n)) out.pm25 = Math.round(n);
+      } else if (code === "filter_life") {
+        const n = Number(val);
+        if (!Number.isNaN(n)) out.filterLife = Math.max(0, Math.min(100, Math.round(n)));
+      } else if ((code === "switch" || code === "switch_1" || code === "switch_led" || code === "power") && typeof val === "boolean") {
         out.isOn = val;
       }
     }
@@ -1324,6 +1585,20 @@ class DomolinkTuyaPanel extends HTMLElement {
       else if ("20" in rawDps && typeof rawDps["20"] === "boolean") out.isOn = rawDps["20"];
       else if ("switch_1" in rawDps) out.isOn = Boolean(rawDps["switch_1"]);
       else if ("switch" in rawDps) out.isOn = Boolean(rawDps["switch"]);
+    }
+
+    // Extract light brightness % (auto-detect v1 0-255 vs v2 0-1000)
+    if (dev.device_type === "light") {
+      const caps = dev.light_caps || {};
+      const bDp = caps.bright_dp;
+      if (bDp && rawDps[bDp] !== undefined) {
+        const rawB = Number(rawDps[bDp]);
+        const pSpec = parsed[bDp];
+        const maxB = (pSpec && pSpec.max_val) ? Number(pSpec.max_val) : (bDp === "bright_value" || bDp === "2" ? 255 : 1000);
+        if (!Number.isNaN(rawB) && maxB > 0) {
+          out.brightPct = Math.max(1, Math.min(100, Math.round((rawB / maxB) * 100)));
+        }
+      }
     }
 
     // Extract all switch / power-strip / multi-gang channels
@@ -1410,11 +1685,40 @@ class DomolinkTuyaPanel extends HTMLElement {
 
   _renderHeaderSummary(dev, tel) {
     const chips = [];
-    if (tel.temp !== null) {
-      chips.push(`<span class="summary-chip chip-temp">🌡️ ${tel.temp.toFixed(1)} °C</span>`);
+    if (dev.device_type === "cover") {
+      if (tel.coverPos !== null) {
+        const lbl = tel.coverPos === 0 ? "Fermé" : (tel.coverPos === 100 ? "Ouvert" : `${tel.coverPos}%`);
+        chips.push(`<span class="summary-chip chip-cover">🪟 ${lbl}</span>`);
+      } else {
+        chips.push(`<span class="summary-chip chip-cover">🪟 Volet</span>`);
+      }
     }
-    if (tel.hum !== null) {
-      chips.push(`<span class="summary-chip chip-hum">💧 ${tel.hum.toFixed(1)} %</span>`);
+    if (dev.device_type === "climate") {
+      if (tel.isOn !== null) {
+        chips.push(tel.isOn ? `<span class="summary-chip chip-on">● ON</span>` : `<span class="summary-chip chip-off">○ OFF</span>`);
+      }
+      if (tel.temp !== null && tel.targetTemp !== null) {
+        chips.push(`<span class="summary-chip chip-climate">🌡️ ${tel.temp.toFixed(1)} °C → 🎯 ${tel.targetTemp.toFixed(1)} °C</span>`);
+      } else if (tel.targetTemp !== null) {
+        chips.push(`<span class="summary-chip chip-climate">🎯 ${tel.targetTemp.toFixed(1)} °C</span>`);
+      } else if (tel.temp !== null) {
+        chips.push(`<span class="summary-chip chip-temp">🌡️ ${tel.temp.toFixed(1)} °C</span>`);
+      }
+    } else {
+      if (tel.temp !== null) {
+        chips.push(`<span class="summary-chip chip-temp">🌡️ ${tel.temp.toFixed(1)} °C</span>`);
+      }
+      if (tel.hum !== null) {
+        chips.push(`<span class="summary-chip chip-hum">💧 ${tel.hum.toFixed(1)} %</span>`);
+      }
+    }
+    if (tel.pm25 !== null) {
+      chips.push(`<span class="summary-chip chip-hum">💨 PM2.5: ${tel.pm25}</span>`);
+    }
+    if (tel.lockUnlocked !== null) {
+      chips.push(tel.lockUnlocked
+        ? `<span class="summary-chip chip-alert">🔓 Déverrouillée</span>`
+        : `<span class="summary-chip chip-ok">🔒 Verrouillée</span>`);
     }
     if (tel.alarm !== null) {
       chips.push(tel.alarm
@@ -1428,6 +1732,7 @@ class DomolinkTuyaPanel extends HTMLElement {
     }
     if (tel.isOn !== null && (dev.device_type === "switch" || dev.device_type === "light")) {
       const pwr = tel.powerW ? ` · ${tel.powerW} W` : "";
+      const br = (dev.device_type === "light" && tel.brightPct !== null) ? ` · ${tel.brightPct}%` : "";
       if (tel.gangs && tel.gangs.length > 1) {
         const onCount = tel.gangs.filter((g) => g.isOn).length;
         chips.push(onCount > 0
@@ -1435,7 +1740,7 @@ class DomolinkTuyaPanel extends HTMLElement {
           : `<span class="summary-chip chip-off">○ 0/${tel.gangs.length} ON</span>`);
       } else {
         chips.push(tel.isOn
-          ? `<span class="summary-chip chip-on">● ON${pwr}</span>`
+          ? `<span class="summary-chip chip-on">● ON${pwr}${br}</span>`
           : `<span class="summary-chip chip-off">○ OFF</span>`);
       }
     }
@@ -1589,13 +1894,35 @@ class DomolinkTuyaPanel extends HTMLElement {
     const caps = dev.light_caps || {};
     const t = tel || this._extractTelemetry(dev, dps);
 
-    // 1. LIGHT CONTROLS
+    // 1. LIGHT CONTROLS (v1 0-255 & v2 0-1000 aware + real HSV color + work_mode pills)
     if (dev.device_type === "light") {
+      const parsed = dev.parsed_dps || {};
       const swCode = caps.switch_dp || ("20" in dps ? "20" : "1");
       const isOn = Boolean(dps[swCode]);
-      const brightVal = dps[caps.bright_dp] ? Math.round(dps[caps.bright_dp] / 10) : 100;
-      const tempVal = dps[caps.temp_dp] || 500;
-      const kelvin = Math.round(2700 + (tempVal / 1000.0) * (6500 - 2700));
+      const brightVal = t.brightPct !== null ? t.brightPct : 100;
+      const tSpec = caps.temp_dp ? parsed[caps.temp_dp] : null;
+      const maxT = (tSpec && tSpec.max_val) ? Number(tSpec.max_val) : (caps.temp_dp === "temp_value" || caps.temp_dp === "4" ? 255 : 1000);
+      const rawTemp = caps.temp_dp && dps[caps.temp_dp] !== undefined ? Number(dps[caps.temp_dp]) : maxT / 2;
+      const kelvin = Math.round(2700 + Math.max(0, Math.min(1, rawTemp / (maxT || 1000))) * (6500 - 2700));
+      const currentHex = this._decodeTuyaHsvHex(caps.color_dp ? dps[caps.color_dp] : (dps["colour_data_v2"] || dps["colour_data"] || dps["24"] || dps["5"]));
+
+      // Optional work_mode pills (Blanc / Couleur / Scène / Musique)
+      let modePillsHtml = "";
+      for (const [dpId, p] of Object.entries(parsed)) {
+        if (String(p.code || "").toLowerCase() === "work_mode" && p.writable && Array.isArray(p.options) && p.options.length > 0) {
+          modePillsHtml = `
+            <div class="mode-group">
+              <span class="mode-group-label">Mode d'éclairage</span>
+              <div class="mode-pills">
+                ${p.options.map((opt) => `
+                  <button class="mode-pill ctrl-mode-pill ${String(p.value) === String(opt) ? "active" : ""}" data-dev-id="${dev.id}" data-dp="${dpId}" data-val="${this._escapeHtml(opt)}">${this._escapeHtml(this._translateEnumValue(opt))}</button>
+                `).join("")}
+              </div>
+            </div>
+          `;
+          break;
+        }
+      }
 
       return `
         <div class="control-row">
@@ -1623,7 +1950,95 @@ class DomolinkTuyaPanel extends HTMLElement {
         ${caps.supports_color ? `
           <div class="control-row">
             <span class="control-label">Couleur RVB</span>
-            <input type="color" value="#ff9900" class="color-picker ctrl-light-color" data-dev-id="${dev.id}" />
+            <input type="color" value="${currentHex}" class="color-picker ctrl-light-color" data-dev-id="${dev.id}" />
+          </div>
+        ` : ""}
+
+        ${modePillsHtml}
+      `;
+    }
+
+    // 1b. COVER / BLIND / GATE CONTROLS
+    if (dev.device_type === "cover") {
+      const ctrlDp = t.coverControlDp || ("1" in dps ? "1" : "control");
+      const posDp = t.coverPosDp || ("2" in dps && typeof dps["2"] === "number" ? "2" : ("percent_control" in dps ? "percent_control" : null));
+      const posVal = t.coverPos !== null ? t.coverPos : 50;
+
+      return `
+        <div class="cover-actions">
+          <button class="cover-btn ctrl-cover-btn" data-dev-id="${dev.id}" data-dp="${this._escapeHtml(ctrlDp)}" data-val="open">▲ Ouvrir</button>
+          <button class="cover-btn stop-btn ctrl-cover-btn" data-dev-id="${dev.id}" data-dp="${this._escapeHtml(ctrlDp)}" data-val="stop">⏹ Stop</button>
+          <button class="cover-btn ctrl-cover-btn" data-dev-id="${dev.id}" data-dp="${this._escapeHtml(ctrlDp)}" data-val="close">▼ Fermer</button>
+        </div>
+        ${posDp ? `
+          <div class="control-row">
+            <span class="control-label">Position (${posVal}%)</span>
+            <input type="range" min="0" max="100" value="${posVal}" class="range-slider ctrl-dp-value" data-dev-id="${dev.id}" data-dp="${this._escapeHtml(posDp)}" />
+          </div>
+        ` : ""}
+      `;
+    }
+
+    // 1c. CLIMATE / HEATER / THERMOSTAT / TRV / AC CONTROLS
+    if (dev.device_type === "climate") {
+      const parsed = dev.parsed_dps || {};
+      const swDp = Object.keys(parsed).find((k) => ["switch", "power", "switch_1"].includes(String(parsed[k].code || "").toLowerCase())) || ("1" in dps && typeof dps["1"] === "boolean" ? "1" : null);
+      const isOn = swDp ? Boolean(dps[swDp] ?? parsed[swDp]?.value) : t.isOn;
+      const targetVal = t.targetTemp !== null ? t.targetTemp : 20.0;
+      const step = t.targetTempStep || 0.5;
+      const mult = t.targetTempScale ? 10 : 1;
+      const prevRaw = Math.round(Math.max(t.targetTempMin, targetVal - step) * mult);
+      const nextRaw = Math.round(Math.min(t.targetTempMax, targetVal + step) * mult);
+
+      const childLockDp = Object.keys(parsed).find((k) => String(parsed[k].code || "").toLowerCase() === "child_lock");
+
+      return `
+        ${swDp ? `
+          <div class="control-row">
+            <span class="control-label">Alimentation</span>
+            <label class="toggle-switch">
+              <input type="checkbox" class="ctrl-dp-bool" data-dev-id="${dev.id}" data-dp="${this._escapeHtml(swDp)}" ${isOn ? "checked" : ""} />
+              <span class="slider-round"></span>
+            </label>
+          </div>
+        ` : ""}
+
+        ${t.targetTempDp ? `
+          <div class="climate-stepper">
+            <button class="step-btn ctrl-climate-step" data-dev-id="${dev.id}" data-dp="${this._escapeHtml(t.targetTempDp)}" data-next-raw="${prevRaw}">−</button>
+            <div class="step-display">
+              <div class="step-target">${targetVal.toFixed(1)} °C</div>
+              <div class="step-sub">${t.temp !== null ? `Ambiante : ${t.temp.toFixed(1)} °C` : "Consigne cible"}</div>
+            </div>
+            <button class="step-btn ctrl-climate-step" data-dev-id="${dev.id}" data-dp="${this._escapeHtml(t.targetTempDp)}" data-next-raw="${nextRaw}">+</button>
+          </div>
+        ` : (t.temp !== null ? `
+          <div class="sensor-hero-grid">
+            <div class="sensor-kpi kpi-temp-comfort">
+              <div class="kpi-top"><span>Température ambiante</span><span>🌡️</span></div>
+              <div class="kpi-value">${t.temp.toFixed(1)} °C</div>
+            </div>
+          </div>
+        ` : "")}
+
+        ${t.climateModeDp && t.climateModes.length > 0 ? `
+          <div class="mode-group">
+            <span class="mode-group-label">Mode</span>
+            <div class="mode-pills">
+              ${t.climateModes.map((opt) => `
+                <button class="mode-pill ctrl-mode-pill ${String(t.climateMode) === String(opt) ? "active" : ""}" data-dev-id="${dev.id}" data-dp="${this._escapeHtml(t.climateModeDp)}" data-val="${this._escapeHtml(opt)}">${this._escapeHtml(this._translateEnumValue(opt))}</button>
+              `).join("")}
+            </div>
+          </div>
+        ` : ""}
+
+        ${childLockDp ? `
+          <div class="control-row">
+            <span class="control-label">Sécurité enfant</span>
+            <label class="toggle-switch">
+              <input type="checkbox" class="ctrl-dp-bool" data-dev-id="${dev.id}" data-dp="${this._escapeHtml(childLockDp)}" ${parsed[childLockDp].value ? "checked" : ""} />
+              <span class="slider-round"></span>
+            </label>
           </div>
         ` : ""}
       `;
@@ -1668,6 +2083,7 @@ class DomolinkTuyaPanel extends HTMLElement {
       // Use accurately parsed cur_power (DP 19, not DP 18 which is cur_current!)
       const powerW = t.powerW ?? (dps["cur_power"] !== undefined ? (dps["cur_power"] * 0.1).toFixed(1) : (dps["19"] !== undefined && typeof dps["19"] === "number" ? (dps["19"] * 0.1).toFixed(1) : null));
       const voltV = t.voltV ?? (dps["cur_voltage"] !== undefined ? (dps["cur_voltage"] * 0.1).toFixed(1) : (dps["20"] !== undefined && typeof dps["20"] === "number" ? (dps["20"] * 0.1).toFixed(1) : null));
+      const currentA = t.currentA ?? (dps["cur_current"] !== undefined ? (dps["cur_current"] / 1000).toFixed(2) : (dps["18"] !== undefined && typeof dps["18"] === "number" ? (dps["18"] / 1000).toFixed(2) : null));
       const energyKwh = t.energyKwh ?? (dps["add_ele"] !== undefined ? (dps["add_ele"] * 0.01).toFixed(2) : (dps["17"] !== undefined && typeof dps["17"] === "number" ? (dps["17"] * 0.01).toFixed(2) : null));
 
       const gangRowsHtml = gangs.map((g) => `
@@ -1683,10 +2099,11 @@ class DomolinkTuyaPanel extends HTMLElement {
       return `
         ${gangRowsHtml}
 
-        ${powerW || voltV || energyKwh ? `
+        ${powerW || voltV || currentA || energyKwh ? `
           <div class="metrics-grid">
             ${powerW ? `<div class="metric-item"><span class="metric-val">${powerW} W</span><span class="metric-lbl">Puissance</span></div>` : ""}
             ${voltV ? `<div class="metric-item"><span class="metric-val">${voltV} V</span><span class="metric-lbl">Tension</span></div>` : ""}
+            ${currentA ? `<div class="metric-item"><span class="metric-val">${currentA} A</span><span class="metric-lbl">Courant</span></div>` : ""}
             ${energyKwh ? `<div class="metric-item"><span class="metric-val">${energyKwh} kWh</span><span class="metric-lbl">Consommation</span></div>` : ""}
           </div>
         ` : ""}
@@ -1719,7 +2136,19 @@ class DomolinkTuyaPanel extends HTMLElement {
       );
     }
 
-    // Rich Hero KPI Grid (Temperature, Humidity, Battery)
+    // Smart Lock status + safe confirmation unlock
+    if (t.lockUnlocked !== null) {
+      blocks.push(
+        t.lockUnlocked
+          ? `<div class="status-banner alert"><span>🔓 Serrure déverrouillée</span><span>OUVERTE</span></div>`
+          : `<div class="status-banner ok"><span>🔒 Serrure verrouillée</span><span>SÉCURISÉE</span></div>`
+      );
+    }
+    if (t.unlockDp) {
+      blocks.push(`<button class="lock-unlock-btn ctrl-lock-unlock" data-dev-id="${dev.id}" data-dp="${this._escapeHtml(t.unlockDp)}">🔓 Déverrouiller à distance (confirmation)</button>`);
+    }
+
+    // Rich Hero KPI Grid (Temperature, Humidity, Battery, PM2.5, Filter)
     const kpis = [];
     if (t.temp !== null) {
       const tempCls = t.temp < 17 ? "kpi-temp-cold" : (t.temp <= 23 ? "kpi-temp-comfort" : (t.temp <= 27 ? "kpi-temp-warm" : "kpi-temp-hot"));
@@ -1771,19 +2200,51 @@ class DomolinkTuyaPanel extends HTMLElement {
       `);
     }
 
+    if (t.pm25 !== null) {
+      const pmCls = t.pm25 <= 25 ? "kpi-temp-comfort" : (t.pm25 <= 50 ? "kpi-temp-warm" : "kpi-temp-hot");
+      kpis.push(`
+        <div class="sensor-kpi ${pmCls}">
+          <div class="kpi-top"><span>Air PM2.5</span><span>💨</span></div>
+          <div class="kpi-value">${t.pm25} <span style="font-size:12px;font-weight:600;color:#94a3b8;">µg/m³</span></div>
+        </div>
+      `);
+    }
+    if (t.filterLife !== null) {
+      kpis.push(`
+        <div class="sensor-kpi ${t.filterLife > 25 ? "kpi-bat-high" : "kpi-bat-low"}">
+          <div class="kpi-top"><span>Filtre</span><span>🫧</span></div>
+          <div class="kpi-value">${t.filterLife} %</div>
+          <div class="kpi-bar"><div class="kpi-bar-fill" style="width:${t.filterLife}%;background:${t.filterLife > 25 ? "#10b981" : "#ef4444"};"></div></div>
+        </div>
+      `);
+    }
+
     if (kpis.length) {
       blocks.push(`<div class="sensor-hero-grid">${kpis.join("")}</div>`);
     }
 
-    // Universal fallback: render interactive writable switches/enums or readable metrics if nothing specialized matched
-    if (!blocks.length) {
+    // Universal interactive controls (writable enums as clickable pills + writable bools + readable metrics)
+    {
       const parsed = dev.parsed_dps || {};
       const quickControls = [];
+      const quickEnums = [];
       const quickMetrics = [];
-      const frValues = { high: "Élevée", middle: "Moyenne", low: "Faible", normal: "Normal", alarm: "Alerte", open: "Ouvert", close: "Fermé", on: "Actif", off: "Inactif" };
 
       for (const [dpId, p] of Object.entries(parsed)) {
-        if (p.writable && p.type === "bool" && quickControls.length < 4) {
+        const code = String(p.code || "").toLowerCase();
+        if (["unlock_ble", "remote_no_dp_key", "temp_unit_convert"].includes(code)) continue;
+        if (p.writable && p.type === "enum" && Array.isArray(p.options) && p.options.length > 0 && p.options.length <= 8 && quickEnums.length < 2) {
+          quickEnums.push(`
+            <div class="mode-group">
+              <span class="mode-group-label">${this._escapeHtml(p.name || p.code || dpId)}</span>
+              <div class="mode-pills">
+                ${p.options.map((opt) => `
+                  <button class="mode-pill ctrl-mode-pill ${String(p.value) === String(opt) ? "active" : ""}" data-dev-id="${dev.id}" data-dp="${dpId}" data-val="${this._escapeHtml(opt)}">${this._escapeHtml(this._translateEnumValue(opt))}</button>
+                `).join("")}
+              </div>
+            </div>
+          `);
+        } else if (!blocks.length && p.writable && p.type === "bool" && quickControls.length < 4) {
           quickControls.push(`
             <div class="control-row">
               <span class="control-label">${this._escapeHtml(p.name || p.code || dpId)}</span>
@@ -1793,17 +2254,18 @@ class DomolinkTuyaPanel extends HTMLElement {
               </label>
             </div>
           `);
-        } else if (!p.writable && p.value !== null && p.value !== undefined && quickMetrics.length < 4) {
-          const valStr = frValues[String(p.value).toLowerCase()] || `${p.value}${p.unit ? " " + p.unit : ""}`;
+        } else if (!blocks.length && !p.writable && p.value !== null && p.value !== undefined && quickMetrics.length < 4) {
+          const valStr = this._translateEnumValue(p.value);
           quickMetrics.push(`
             <div class="sensor-kpi">
               <div class="kpi-top"><span>${this._escapeHtml(p.name || p.code || dpId)}</span></div>
-              <div class="kpi-value kpi-sm">${this._escapeHtml(String(valStr))}</div>
+              <div class="kpi-value kpi-sm">${this._escapeHtml(String(valStr))}${p.unit ? " " + this._escapeHtml(p.unit) : ""}</div>
             </div>
           `);
         }
       }
       if (quickControls.length) blocks.push(quickControls.join(""));
+      if (quickEnums.length) blocks.push(quickEnums.join(""));
       if (quickMetrics.length) blocks.push(`<div class="sensor-hero-grid">${quickMetrics.join("")}</div>`);
     }
 
@@ -2212,6 +2674,36 @@ class DomolinkTuyaPanel extends HTMLElement {
     root.querySelectorAll(".ctrl-dp-value").forEach((rng) => {
       rng.onchange = () => {
         this._sendRawDp(rng.dataset.devId, rng.dataset.dp, Number(rng.value));
+      };
+    });
+
+    // Cover open/stop/close buttons
+    root.querySelectorAll(".ctrl-cover-btn").forEach((btn) => {
+      btn.onclick = () => {
+        this._sendRawDp(btn.dataset.devId, btn.dataset.dp, btn.dataset.val);
+      };
+    });
+
+    // Climate temperature stepper buttons
+    root.querySelectorAll(".ctrl-climate-step").forEach((btn) => {
+      btn.onclick = () => {
+        this._sendRawDp(btn.dataset.devId, btn.dataset.dp, Number(btn.dataset.nextRaw));
+      };
+    });
+
+    // Clickable mode / speed enum pills
+    root.querySelectorAll(".ctrl-mode-pill").forEach((btn) => {
+      btn.onclick = () => {
+        this._sendRawDp(btn.dataset.devId, btn.dataset.dp, btn.dataset.val);
+      };
+    });
+
+    // Safe Smart Lock remote unlock with confirmation
+    root.querySelectorAll(".ctrl-lock-unlock").forEach((btn) => {
+      btn.onclick = () => {
+        if (window.confirm("Confirmer le déverrouillage à distance de cette serrure ?")) {
+          this._sendRawDp(btn.dataset.devId, btn.dataset.dp, true);
+        }
       };
     });
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import base64
 import json
 import logging
 from typing import Any, Literal
@@ -134,7 +135,73 @@ _FRENCH_DP_LABELS: dict[str, str] = {
     "minhum_set": "Alerte hum. min",
     "temp_alarm": "Alarme température",
     "hum_alarm": "Alarme humidité",
+    # Covers / Blinds / Gates
+    "control": "Commande volet",
+    "mach_operate": "Commande volet",
+    "percent_control": "Position cible",
+    "percent_state": "Position actuelle",
+    "position": "Position",
+    "control_back_mode": "Sens moteur",
+    # Climate / Heaters / TRV / AC
+    "mode": "Mode",
+    "eco": "Mode Éco",
+    "frost": "Hors-gel",
+    "window_check": "Détection fenêtre ouverte",
+    "window_state": "Fenêtre ouverte",
+    "valve_state": "État vanne",
+    "heating_temp": "Température chauffage",
+    "level": "Puissance chauffe",
+    # Fans / Air Purifiers / Dehumidifiers
+    "fan_speed_enum": "Vitesse ventilateur",
+    "fan_speed_percent": "Vitesse (%)",
+    "speed": "Vitesse",
+    "switch_horizontal": "Oscillation",
+    "switch_vertical": "Oscillation verticale",
+    "pm25": "Particules PM2.5",
+    "air_quality": "Qualité d'air",
+    "tvoc": "COV (TVOC)",
+    "eco2": "CO₂",
+    "filter_life": "Durée filtre",
+    "filter_days": "Jours filtre",
+    "dehumidify_set_value": "Humidité cible",
+    "tank_full": "Réservoir plein",
+    # Locks / Security
+    "lock_motor_state": "État verrou",
+    "unlock_ble": "Déverrouillage",
+    "remote_no_dp_key": "Déverrouillage distant",
+    "residual_electricity": "Batterie",
+    "closed_opened": "État porte",
+    # Pet / Litter / Feeders
+    "manual_feed": "Distribution manuelle",
+    "feed_report": "Dernière distribution",
+    "clean": "Cycle nettoyage",
+    "cleanup": "Cycle nettoyage",
+    "cat_weight": "Poids chat",
+    "excretion_times_day": "Passages / jour",
+    "litter_level": "Niveau litière",
+    # Energy phases
+    "phase_a": "Phase A",
+    "phase_b": "Phase B",
+    "phase_c": "Phase C",
+    "total_forward_energy": "Énergie totale",
+    "power_factor": "Facteur de puissance",
 }
+
+
+def decode_tuya_phase_b64(raw_b64: str) -> dict[str, float] | None:
+    """Decode Tuya Base64 8-byte energy phase payload into voltage (V), current (A), and power (W)."""
+    if not raw_b64 or not isinstance(raw_b64, str):
+        return None
+    try:
+        raw = base64.b64decode(raw_b64)
+        if len(raw) < 8:
+            return None
+        voltage_v = round(((raw[0] << 8) | raw[1]) / 10.0, 1)
+        current_a = round(((raw[2] << 16) | (raw[3] << 8) | raw[4]) / 1000.0, 3)
+        power_w = round(float((raw[5] << 16) | (raw[6] << 8) | raw[7]), 1)
+        return {"voltage_v": voltage_v, "current_a": current_a, "power_w": power_w}
+    except Exception:
+        return None
 
 
 def _humanize_dp_name(code: str, raw_name: str | None) -> str:
