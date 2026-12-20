@@ -1245,6 +1245,7 @@ class DomolinkTuyaPanel extends HTMLElement {
       doorOpen: null,
       motion: null,
       isOn: null,
+      gangs: [],
     };
 
     const normTemp = (v) => {
@@ -1324,7 +1325,87 @@ class DomolinkTuyaPanel extends HTMLElement {
       else if ("switch_1" in rawDps) out.isOn = Boolean(rawDps["switch_1"]);
       else if ("switch" in rawDps) out.isOn = Boolean(rawDps["switch"]);
     }
+
+    // Extract all switch / power-strip / multi-gang channels
+    if (dev.device_type === "switch") {
+      out.gangs = this._extractSwitchGangs(dev, rawDps);
+      if (out.gangs.length > 0) {
+        out.isOn = out.gangs.some((g) => g.isOn);
+      }
+    }
     return out;
+  }
+
+  _extractSwitchGangs(dev, rawDps) {
+    const parsed = dev.parsed_dps || {};
+    const gangs = [];
+    const seen = new Set();
+    const gangCodeRe = /^(switch(_\d+|_usb\d*|_all)?|usb_switch\d*|power|relay_?\d*)$/i;
+
+    const humanGangLabel = (code, rawName, dpId, totalHint) => {
+      const c = String(code || "").toLowerCase();
+      const n = String(rawName || "").trim();
+      const isGeneric = !n || n.toLowerCase() === c || /^(switch|interrupteur|prise|relay)[\s_-]*\d*$/i.test(n);
+      if (!isGeneric) return n;
+      if (c.includes("usb")) {
+        const m = c.match(/(\d+)$/);
+        return m ? `Port USB ${m[1]}` : "Port USB";
+      }
+      if (c === "switch_all") return "Tout allumer / éteindre";
+      const m = c.match(/(\d+)$/) || String(dpId).match(/^(\d+)$/);
+      const num = m ? m[1] : "";
+      const devLow = String(dev.name || "").toLowerCase();
+      const base = (devLow.includes("prise") || devLow.includes("multiprise") || devLow.includes("multiple") || devLow.includes("duo")) ? "Prise" : "Interrupteur";
+      return num ? `${base} ${num}` : base;
+    };
+
+    // 1. Schema-driven gang discovery (preserves user custom dpNames & USB channels)
+    for (const [dpId, p] of Object.entries(parsed)) {
+      const code = String(p.code || dpId).toLowerCase();
+      if (p.type === "bool" && p.writable && gangCodeRe.test(code)) {
+        seen.add(String(dpId));
+        gangs.push({
+          dpId: String(dpId),
+          code,
+          label: humanGangLabel(code, p.name, dpId),
+          isOn: Boolean(p.value),
+        });
+      }
+    }
+
+    // 2. Fallback to raw_dps boolean keys ("1".."8", "switch_1".."switch_8", "switch_usb1"..)
+    if (gangs.length === 0) {
+      const candidates = [
+        "1", "2", "3", "4", "5", "6", "7", "8",
+        "switch", "switch_1", "switch_2", "switch_3", "switch_4", "switch_5", "switch_6", "switch_7", "switch_8",
+        "switch_usb1", "switch_usb2", "switch_usb3", "switch_usb4", "usb_switch",
+      ];
+      for (const key of candidates) {
+        if (key in rawDps && typeof rawDps[key] === "boolean" && !seen.has(key)) {
+          seen.add(key);
+          gangs.push({
+            dpId: key,
+            code: key,
+            label: humanGangLabel(key, "", key),
+            isOn: Boolean(rawDps[key]),
+          });
+        }
+      }
+    }
+
+    // Sort numerically by dpId so Gang 1, 2, 3, 4, USB appear in natural order
+    gangs.sort((a, b) => {
+      const na = parseInt(a.dpId, 10);
+      const nb = parseInt(b.dpId, 10);
+      if (!Number.isNaN(na) && !Number.isNaN(nb)) return na - nb;
+      return a.dpId.localeCompare(b.dpId);
+    });
+
+    // If only 1 gang and label is "Interrupteur 1" / "Prise 1", simplify cleanly to "Interrupteur"
+    if (gangs.length === 1 && /^(Interrupteur|Prise) 1$/.test(gangs[0].label)) {
+      gangs[0].label = "Interrupteur";
+    }
+    return gangs;
   }
 
   _renderHeaderSummary(dev, tel) {
@@ -1347,9 +1428,16 @@ class DomolinkTuyaPanel extends HTMLElement {
     }
     if (tel.isOn !== null && (dev.device_type === "switch" || dev.device_type === "light")) {
       const pwr = tel.powerW ? ` · ${tel.powerW} W` : "";
-      chips.push(tel.isOn
-        ? `<span class="summary-chip chip-on">● ON${pwr}</span>`
-        : `<span class="summary-chip chip-off">○ OFF</span>`);
+      if (tel.gangs && tel.gangs.length > 1) {
+        const onCount = tel.gangs.filter((g) => g.isOn).length;
+        chips.push(onCount > 0
+          ? `<span class="summary-chip chip-on">● ${onCount}/${tel.gangs.length} ON${pwr}</span>`
+          : `<span class="summary-chip chip-off">○ 0/${tel.gangs.length} ON</span>`);
+      } else {
+        chips.push(tel.isOn
+          ? `<span class="summary-chip chip-on">● ON${pwr}</span>`
+          : `<span class="summary-chip chip-off">○ OFF</span>`);
+      }
     }
     if (tel.batState === "low" || (tel.batPct !== null && tel.batPct <= 20)) {
       chips.push(`<span class="summary-chip chip-alert">🪫 ${tel.batPct !== null ? `${tel.batPct}%` : "Faible"}</span>`);
@@ -1571,21 +1659,29 @@ class DomolinkTuyaPanel extends HTMLElement {
       `;
     }
 
-    // 3. SWITCH / PLUG CONTROLS
+    // 3. SWITCH / PLUG / MULTI-GANG / POWER STRIP CONTROLS
     if (dev.device_type === "switch") {
-      const isOn = Boolean(dps["1"] || dps["switch"] || dps["switch_1"]);
-      const powerW = dps["cur_power"] ? (dps["cur_power"] * 0.1).toFixed(1) : (dps["18"] ? (dps["18"] * 0.1).toFixed(1) : null);
-      const voltV = dps["cur_voltage"] ? (dps["cur_voltage"] * 0.1).toFixed(1) : (dps["20"] && !is_bool(dps["20"]) ? (dps["20"] * 0.1).toFixed(1) : null);
-      const energyKwh = dps["add_ele"] ? (dps["add_ele"] * 0.01).toFixed(2) : (dps["17"] ? (dps["17"] * 0.01).toFixed(2) : null);
+      const gangs = (t.gangs && t.gangs.length > 0)
+        ? t.gangs
+        : [{ dpId: ("1" in dps ? "1" : "switch"), label: "Interrupteur", isOn: Boolean(dps["1"] || dps["switch"] || dps["switch_1"]) }];
 
-      return `
+      // Use accurately parsed cur_power (DP 19, not DP 18 which is cur_current!)
+      const powerW = t.powerW ?? (dps["cur_power"] !== undefined ? (dps["cur_power"] * 0.1).toFixed(1) : (dps["19"] !== undefined && typeof dps["19"] === "number" ? (dps["19"] * 0.1).toFixed(1) : null));
+      const voltV = t.voltV ?? (dps["cur_voltage"] !== undefined ? (dps["cur_voltage"] * 0.1).toFixed(1) : (dps["20"] !== undefined && typeof dps["20"] === "number" ? (dps["20"] * 0.1).toFixed(1) : null));
+      const energyKwh = t.energyKwh ?? (dps["add_ele"] !== undefined ? (dps["add_ele"] * 0.01).toFixed(2) : (dps["17"] !== undefined && typeof dps["17"] === "number" ? (dps["17"] * 0.01).toFixed(2) : null));
+
+      const gangRowsHtml = gangs.map((g) => `
         <div class="control-row">
-          <span class="control-label">Interrupteur</span>
+          <span class="control-label">${this._escapeHtml(g.label)}</span>
           <label class="toggle-switch">
-            <input type="checkbox" class="ctrl-switch-power" data-dev-id="${dev.id}" ${isOn ? "checked" : ""} />
+            <input type="checkbox" class="ctrl-dp-bool" data-dev-id="${dev.id}" data-dp="${this._escapeHtml(g.dpId)}" ${g.isOn ? "checked" : ""} />
             <span class="slider-round"></span>
           </label>
         </div>
+      `).join("");
+
+      return `
+        ${gangRowsHtml}
 
         ${powerW || voltV || energyKwh ? `
           <div class="metrics-grid">

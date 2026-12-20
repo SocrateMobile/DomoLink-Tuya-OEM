@@ -27,8 +27,13 @@ SWITCH_DP_CODES = [
     "switch_4",
     "switch_5",
     "switch_6",
+    "switch_7",
+    "switch_8",
     "switch_usb1",
     "switch_usb2",
+    "switch_usb3",
+    "switch_usb4",
+    "usb_switch",
     "power",
     "1",
     "2",
@@ -36,6 +41,8 @@ SWITCH_DP_CODES = [
     "4",
     "5",
     "6",
+    "7",
+    "8",
 ]
 
 # Camera toggle switches
