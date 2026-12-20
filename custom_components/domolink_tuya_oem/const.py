@@ -246,4 +246,4 @@ PANEL_ICON = "mdi:home-lightning-bolt"
 PANEL_URL = "domolink_tuya"
 CONF_SHOW_SIDEBAR_PANEL = "show_sidebar_panel"
 DEFAULT_SHOW_SIDEBAR_PANEL = True
-VERSION = "2.5.3"
+VERSION = "2.5.4"

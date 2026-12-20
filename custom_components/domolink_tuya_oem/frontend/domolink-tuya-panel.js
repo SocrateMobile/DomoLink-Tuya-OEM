@@ -517,19 +517,28 @@ class DomolinkTuyaPanel extends HTMLElement {
         .product-img-box {
           width: 56px;
           height: 56px;
-          border-radius: 12px;
-          background: rgba(255, 255, 255, 0.04);
-          border: 1px solid rgba(255, 255, 255, 0.08);
+          border-radius: 14px;
+          background: rgba(255, 255, 255, 0.05);
+          border: 1px solid rgba(255, 255, 255, 0.1);
           display: flex;
           align-items: center;
           justify-content: center;
           overflow: hidden;
           flex-shrink: 0;
+          box-sizing: border-box;
+        }
+        .product-img-box.has-photo {
+          background: rgba(255, 255, 255, 0.94);
+          border: 1px solid rgba(255, 255, 255, 0.35);
+          padding: 6px;
+          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
         }
         .product-img {
-          max-width: 48px;
-          max-height: 48px;
+          width: 100%;
+          height: 100%;
           object-fit: contain;
+          display: block;
+          border-radius: 6px;
         }
         .product-fallback-icon {
           font-size: 26px;
@@ -697,9 +706,10 @@ class DomolinkTuyaPanel extends HTMLElement {
         .camera-preview-box {
           position: relative;
           width: 100%;
-          height: 140px;
-          border-radius: 10px;
-          background: #000000;
+          height: 148px;
+          border-radius: 12px;
+          background: radial-gradient(circle at center, #1e293b 0%, #0b1120 100%);
+          border: 1px solid rgba(255, 255, 255, 0.07);
           overflow: hidden;
           display: flex;
           align-items: center;
@@ -709,6 +719,17 @@ class DomolinkTuyaPanel extends HTMLElement {
           width: 100%;
           height: 100%;
           object-fit: cover;
+          display: block;
+        }
+        .camera-img.is-fallback-icon {
+          width: 104px;
+          height: 104px;
+          object-fit: contain;
+          background: rgba(255, 255, 255, 0.94);
+          padding: 10px;
+          box-sizing: border-box;
+          border-radius: 16px;
+          box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
         }
         .live-stream-btn {
           position: absolute;
@@ -1073,7 +1094,7 @@ class DomolinkTuyaPanel extends HTMLElement {
       <div class="device-card" data-device-id="${dev.id}">
         <!-- Device Top Header -->
         <div class="device-top">
-          <div class="product-img-box">
+          <div class="product-img-box ${dev.icon_url ? "has-photo" : ""}">
             ${dev.icon_url ? `
               <img src="${this._escapeHtml(dev.icon_url)}" class="product-img" alt="${this._escapeHtml(dev.name)}" />
             ` : `
@@ -1211,10 +1232,11 @@ class DomolinkTuyaPanel extends HTMLElement {
       const motionActive = Boolean(dps["134"] || dps["motion_switch"]);
       const targetEntity = dev.linked_camera_entity_id || dev.camera_entity_id;
       const previewSrc = targetEntity ? `/api/camera_proxy/${targetEntity}?t=${Date.now()}` : (dev.icon_url || "");
+      const imgClass = targetEntity ? "camera-img" : "camera-img is-fallback-icon";
 
       return `
         <div class="camera-preview-box">
-          <img src="${this._escapeHtml(previewSrc)}" class="camera-img" alt="${this._escapeHtml(dev.name)}" data-fallback-src="${this._escapeHtml(dev.icon_url || "")}" />
+          <img src="${this._escapeHtml(previewSrc)}" class="${imgClass}" alt="${this._escapeHtml(dev.name)}" data-fallback-src="${this._escapeHtml(dev.icon_url || "")}" />
           <button class="live-stream-btn" data-live-cam="${this._escapeHtml(dev.id)}">▶ FLUX DIRECT</button>
         </div>
         <div class="control-row">
@@ -1424,6 +1446,7 @@ class DomolinkTuyaPanel extends HTMLElement {
     root.querySelectorAll("img.camera-img[data-fallback-src]").forEach((img) => {
       img.addEventListener("error", () => {
         const fb = img.getAttribute("data-fallback-src");
+        img.classList.add("is-fallback-icon");
         if (fb && img.getAttribute("src") !== fb) {
           img.setAttribute("src", fb);
         }
