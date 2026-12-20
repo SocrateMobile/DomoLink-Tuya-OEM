@@ -520,7 +520,7 @@ def test_platforms_include_number_and_select():
     const_spec.loader.exec_module(const)
     assert "number" in const.PLATFORMS
     assert "select" in const.PLATFORMS
-    assert const.VERSION == "2.4.1"
+    assert const.VERSION == "2.4.2"
 
 
 def test_tinytuya_local_device_integration():

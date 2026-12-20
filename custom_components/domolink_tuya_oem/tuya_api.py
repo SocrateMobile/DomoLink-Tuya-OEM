@@ -259,26 +259,39 @@ class TuyaOEMClient:
             return []
 
     async def send_command(self, device_id: str, commands: list[dict[str, Any]]) -> bool:
-        """Send command execution to a device."""
-        try:
-            res = await self.request(
-                "POST",
-                f"/v1.0/devices/{device_id}/commands",
-                data={"commands": commands},
-            )
-            return bool(res)
-        except Exception as err:
-            _LOGGER.debug("Could not send /v1.0/devices/{id}/commands: %s", err)
+        """Send command execution to a device (with numeric->semantic switch fallback for OpenAPI)."""
+        async def _post_cmds(cmds: list[dict[str, Any]]) -> bool:
             try:
                 res = await self.request(
                     "POST",
-                    f"/v1.0/iot-03/devices/{device_id}/commands",
-                    data={"commands": commands},
+                    f"/v1.0/devices/{device_id}/commands",
+                    data={"commands": cmds},
                 )
                 return bool(res)
-            except Exception as e:
-                _LOGGER.error("Failed to send command to device %s: %s", device_id, e)
-                return False
+            except Exception as err:
+                _LOGGER.debug("Could not send /v1.0/devices/{id}/commands: %s", err)
+                try:
+                    res = await self.request(
+                        "POST",
+                        f"/v1.0/iot-03/devices/{device_id}/commands",
+                        data={"commands": cmds},
+                    )
+                    return bool(res)
+                except Exception as e:
+                    _LOGGER.debug("Fallback /v1.0/iot-03/devices/{id}/commands failed for %s: %s", device_id, e)
+                    return False
+
+        if await _post_cmds(commands):
+            return True
+
+        # If a numeric switch DP ("1") was rejected by Cloud OpenAPI, retry with standard semantic codes
+        if len(commands) == 1 and str(commands[0].get("code")) == "1" and isinstance(commands[0].get("value"), bool):
+            for alt_code in ("switch_1", "switch", "switch_led"):
+                if await _post_cmds([{"code": alt_code, "value": commands[0]["value"]}]):
+                    return True
+
+        _LOGGER.error("Failed to send command to device %s: %s", device_id, commands)
+        return False
 
     async def get_camera_stream_url(self, device_id: str) -> str | None:
         """Fetch live stream URL via Cloud OpenAPI."""
@@ -480,11 +493,12 @@ class TuyaOEMMobileClient:
                                     if dev_id and isinstance(dev_id, str) and len(dev_id) >= 10:
                                         if dev_id not in discovered:
                                             p_bean = obj.get("productBean") or {}
+                                            dp_info = obj.get("dataPointInfo") or {}
                                             cat = obj.get("category") or p_bean.get("category") or ""
                                             p_name = obj.get("productName") or p_bean.get("name") or f"{self.brand_key.upper()} Device"
-                                            dps = obj.get("dps") or {}
+                                            dps = obj.get("dps") or dp_info.get("dps") or {}
                                             icon_url = obj.get("iconUrl") or obj.get("icon") or p_bean.get("iconUrl") or p_bean.get("icon") or ""
-                                            dp_names = obj.get("dpName") or obj.get("dpsName") or {}
+                                            dp_names = obj.get("dpName") or obj.get("dpsName") or dp_info.get("dpName") or {}
                                             schema_info = obj.get("schemaInfo") or p_bean.get("schemaInfo") or obj.get("schema")
                                             
                                             # Strict separation between private LAN IP and public WAN IP
@@ -587,20 +601,33 @@ class TuyaOEMMobileClient:
         return []
 
     async def get_device_status(self, device_id: str) -> dict[str, Any]:
-        """Fetch status of device via mobile API."""
+        """Fetch status of device via mobile API (tuya.m.device.dp.get with gwId + fallback)."""
         if not self._client:
             await self.login()
+        # 1. Direct DP query (works on Konyks / SmartLife / Tuya Smart v2.2+ without gwIdBlank error)
+        try:
+            res = await self._client._call(
+                "tuya.m.device.dp.get",
+                {"devId": device_id, "gwId": device_id},
+                version="1.0",
+            )
+            if isinstance(res, dict):
+                raw_dps = res.get("result") if isinstance(res.get("result"), dict) else res.get("dps")
+                if isinstance(raw_dps, dict) and raw_dps:
+                    return raw_dps
+        except Exception as err:
+            _LOGGER.debug("tuya.m.device.dp.get failed for %s: %s", device_id, err)
+
+        # 2. Fallback to library helper
         try:
             res = await self._client.get_device_status(device_id)
-            dps: dict[str, Any] = {}
             if isinstance(res, dict):
-                raw_dps = res.get("dps") or res.get("result", {}).get("dps") or {}
+                raw_dps = res.get("dps") or (res.get("result", {}).get("dps") if isinstance(res.get("result"), dict) else None) or {}
                 if isinstance(raw_dps, dict):
                     return raw_dps
-            return dps
         except Exception as err:
             _LOGGER.debug("Could not fetch mobile status for %s: %s", device_id, err)
-            return {}
+        return {}
 
     async def send_command(self, device_id: str, commands: list[dict[str, Any]]) -> bool:
         """Send command via mobile API."""

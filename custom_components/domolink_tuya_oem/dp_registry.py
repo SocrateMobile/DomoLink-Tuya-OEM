@@ -21,16 +21,18 @@ SWITCH_CATEGORIES = {"kg", "cz", "pc", "tdq", "dlq", "zn", "zncz", "wkcz"}
 CAMERA_CATEGORIES = {"sp", "znmj", "lyj", "mk", "sjsb", "camerad"}
 CLIMATE_CATEGORIES = {"wk", "wkf", "qn", "kt", "rs", "ktkzq"}
 COVER_CATEGORIES = {"cl", "clkg", "ckmkzq", "jdcljqr", "mc"}
-SENSOR_CATEGORIES = {"wsdcg", "ldcg", "pm25", "co2bj", "hjjcy", "ywbj", "rqbj"}
-SECURITY_CATEGORIES = {"pir", "mcs", "sj", "sos", "zd", "sg"}
+SENSOR_CATEGORIES = {"wsdcg", "ldcg", "pm25", "co2bj", "hjjcy", "ywbj", "rqbj", "wg2"}
+SECURITY_CATEGORIES = {"pir", "mcs", "sj", "sos", "zd", "sg", "ms", "jtmspro"}
 
 # Keywords for semantic classification
 LIGHT_KEYWORDS = ("ampoule", "bulb", "light", "lampe", "spot", "ruban", "strip", "e27", "gu10", "e14", "plafonnier", "luminaire", "led")
 CAMERA_KEYWORDS = ("camera", "caméra", "cctv", "cam", "ipc", "webcam")
 CLIMATE_KEYWORDS = ("thermostat", "radiateur", "heater", "climatiseur", "clim", "vanne", "trv")
 COVER_KEYWORDS = ("volet", "shutter", "blind", "curtain", "store", "garage")
-SECURITY_KEYWORDS = ("mouvement", "motion", "pir", "detecteur", "détecteur", "porte", "door", "fenetre", "fenêtre", "contact", "fumee", "fumée", "smoke", "fuite", "leak", "flood")
+SECURITY_KEYWORDS = ("mouvement", "motion", "pir", "detecteur", "détecteur", "porte", "door", "fenetre", "fenêtre", "contact", "fumee", "fumée", "smoke", "fuite", "leak", "flood", "serrure", "lock", "clavier", "keypad")
+SENSOR_KEYWORDS = ("termo", "thermo", "hygro", "température", "temperature", "humidit", "bridge", "gateway", "passerelle")
 SWITCH_KEYWORDS = ("prise", "socket", "plug", "switch", "interrupteur", "multiprise", "relais", "relay")
+PET_KEYWORDS = ("litiere", "litière", "litter", "cat", "chat", "pet", "croquette", "feeder")
 
 
 def resolve_device_icon(icon_url: str | None, category: str = "") -> str:
@@ -133,10 +135,14 @@ def classify_device(dev_data: dict[str, Any], user_override: str | None = None) 
     if cat in SWITCH_CATEGORIES:
         return "switch"
 
-    # 2. Camera DPs & Keywords
+    # 2. Pet appliances (e.g. smart litter boxes, feeders) must never be misclassified as cameras
+    if cat in ("msp", "cwwsq", "cwysj") or any(k in name for k in PET_KEYWORDS) or any(k in prod_name for k in PET_KEYWORDS):
+        return "switch"
+
+    # 3. Camera DPs & Keywords (semantic camera DPs only — never generic custom numeric DPs 101-255)
     if any(k in name for k in CAMERA_KEYWORDS) or any(k in prod_name for k in CAMERA_KEYWORDS):
         return "camera"
-    if any(k in dps for k in ("basic_private", "motion_switch", "movement_detect_pic", "ptz_control", "105", "115", "134", "159")):
+    if any(k in dps for k in ("basic_private", "motion_switch", "movement_detect_pic", "ptz_control", "record_switch", "sd_status", "wireless_awake")):
         return "camera"
 
     # 3. Explicit Switch / Socket / Plug / Strip Keywords
@@ -174,7 +180,9 @@ def classify_device(dev_data: dict[str, Any], user_override: str | None = None) 
     if any(k in dps for k in ("pir", "doorcontact_state", "presence_state", "watersensor_state", "smoke_sensor_state")):
         return "security"
 
-    # 7. Environment Sensors
+    # 7. Environment Sensors & Bridges (e.g. Konyks Termo, hygro, G30 bridge)
+    if any(k in name for k in SENSOR_KEYWORDS) or any(k in prod_name for k in SENSOR_KEYWORDS):
+        return "sensor"
     if any(k in dps for k in ("va_temperature", "va_humidity", "humidity_value")):
         return "sensor"
 

@@ -163,6 +163,42 @@ async def async_setup_entry(
 
                 entities.append(TuyaOEMSensor(coordinator, dev_id, code, conf, brand_name))
 
+        # Numeric DPs on temperature/humidity sensors (e.g. Konyks Termo / wsdcg: 1=temp, 2=humidity, 4=battery)
+        if dev_type == "sensor":
+            numeric_sensor_map = {
+                "1": {
+                    "name": "Température",
+                    "device_class": SensorDeviceClass.TEMPERATURE,
+                    "state_class": SensorStateClass.MEASUREMENT,
+                    "unit": UnitOfTemperature.CELSIUS,
+                    "scale": 0.1,
+                },
+                "2": {
+                    "name": "Humidité",
+                    "device_class": SensorDeviceClass.HUMIDITY,
+                    "state_class": SensorStateClass.MEASUREMENT,
+                    "unit": PERCENTAGE,
+                    "scale": 1.0,
+                },
+                "4": {
+                    "name": "Batterie",
+                    "device_class": SensorDeviceClass.BATTERY,
+                    "state_class": SensorStateClass.MEASUREMENT,
+                    "unit": PERCENTAGE,
+                    "scale": 1.0,
+                },
+            }
+            for num_code, num_conf in numeric_sensor_map.items():
+                if num_code in dps and isinstance(dps[num_code], (int, float)) and not isinstance(dps[num_code], bool):
+                    # Avoid duplicating if semantic equivalent already present
+                    if num_code == "1" and ("va_temperature" in dps or "temp_current" in dps):
+                        continue
+                    if num_code == "2" and ("va_humidity" in dps or "humidity_value" in dps):
+                        continue
+                    if num_code == "4" and ("battery_percentage" in dps or "battery" in dps):
+                        continue
+                    entities.append(TuyaOEMSensor(coordinator, dev_id, num_code, num_conf, brand_name))
+
     async_add_entities(entities)
 
 

@@ -260,6 +260,28 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
                         if isinstance(resp, dict) and resp:
                             local_results[d_id] = resp
 
+                # Parallel mobile cloud status fetch for devices missing DPs (not polled via LAN)
+                mobile_status_results: dict[str, dict[str, Any]] = {}
+                missing_dp_ids = [
+                    d["id"]
+                    for d in raw_devices
+                    if d.get("id") not in local_results and not (d.get("dps") or {})
+                ]
+                if missing_dp_ids:
+                    sem_mob = asyncio.Semaphore(8)
+
+                    async def _fetch_mobile_status(d_id: str) -> dict[str, Any]:
+                        async with sem_mob:
+                            return await self.mobile_client.get_device_status(d_id)  # type: ignore[union-attr]
+
+                    mob_responses = await asyncio.gather(
+                        *[_fetch_mobile_status(d_id) for d_id in missing_dp_ids],
+                        return_exceptions=True,
+                    )
+                    for d_id, resp in zip(missing_dp_ids, mob_responses):
+                        if isinstance(resp, dict) and resp:
+                            mobile_status_results[d_id] = resp
+
                 for dev in raw_devices:
                     dev_id = dev["id"]
                     status_dict: dict[str, Any] = dict(dev.get("dps") or {})
@@ -268,6 +290,8 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
                     if dev_id in local_results:
                         status_dict.update(local_results[dev_id])
                         polled_locally = True
+                    elif dev_id in mobile_status_results:
+                        status_dict.update(mobile_status_results[dev_id])
 
                     dev["dps_status"] = status_dict
                     dev["lan_active"] = polled_locally
@@ -328,6 +352,12 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
 
                 for (dev_id, dev), status_list in zip(valid_devs, status_results):
                     status_dict: dict[str, Any] = {}
+                    # Pre-populate from inline status array returned by /v1.0/devices if available
+                    inline_status = dev.get("status")
+                    if isinstance(inline_status, list):
+                        for item in inline_status:
+                            if isinstance(item, dict) and "code" in item:
+                                status_dict[item["code"]] = item.get("value")
                     if isinstance(status_list, list):
                         for item in status_list:
                             if isinstance(item, dict) and "code" in item:

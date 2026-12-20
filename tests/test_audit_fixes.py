@@ -154,3 +154,40 @@ def test_oem_profiles_have_app_keys() -> None:
         assert len(prof["app_key"]) == 32, brand
         assert prof["app_key"] != prof["client_id"], brand
         assert len(prof["cert_sha256"]) == 64, brand
+
+
+def test_issue1_litter_box_termo_lock_classification() -> None:
+    """Issue #1: cat litter box must not be classified as camera; Termo -> sensor; Lock -> security."""
+    import dp_registry
+
+    litter = {
+        "name": "Litière",
+        "category": "",
+        "dps_status": {"101": True, "105": False, "115": 12, "134": True},
+    }
+    assert dp_registry.classify_device(litter) != "camera"
+
+    termo = {
+        "name": "Termo Buanderie",
+        "category": "",
+        "dps_status": {"1": 215, "2": 58},
+    }
+    assert dp_registry.classify_device(termo) == "sensor"
+
+    lock = {"name": "Serrure Porte", "category": "", "dps_status": {}}
+    assert dp_registry.classify_device(lock) == "security"
+
+    keypad = {"name": "Clavier Porte", "category": "", "dps_status": {}}
+    assert dp_registry.classify_device(keypad) == "security"
+
+    bridge = {"name": "G30 Wi-Fi Bridge", "category": "", "dps_status": {}}
+    assert dp_registry.classify_device(bridge) == "sensor"
+
+
+def test_tuya_api_reads_datapointinfo_and_dp_get() -> None:
+    """tuya_api must extract dataPointInfo.dps from m.life.my.group.device.list v2.2 and query tuya.m.device.dp.get."""
+    src = (COMP_DIR / "tuya_api.py").read_text(encoding="utf-8")
+    assert 'obj.get("dataPointInfo")' in src
+    assert '"tuya.m.device.dp.get"' in src
+    assert '"gwId": device_id' in src
+

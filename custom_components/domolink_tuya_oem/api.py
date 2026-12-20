@@ -201,13 +201,26 @@ async def ws_send_dp_command(
         action = msg["action"]
         params = msg.get("params") or {}
 
+        def _resolve_switch_code() -> str:
+            light_sw = caps.get("light_caps", {}).get("switch_dp")
+            if light_sw:
+                return str(light_sw)
+            for candidate in ("switch_1", "switch", "switch_led", "power", "20", "1"):
+                if candidate in dps and isinstance(dps.get(candidate), bool):
+                    return candidate
+            for k, v in dps.items():
+                if isinstance(v, bool) and ("switch" in str(k).lower() or str(k) in ("1", "20")):
+                    return str(k)
+            # Cloud Developer OpenAPI expects semantic codes ("switch_1"), whereas Mobile/LAN uses "1"
+            if target_coordinator.client and not target_coordinator.mobile_client and device_id not in target_coordinator.local_devices:
+                return "switch_1"
+            return "1"
+
         if action == "turn_on":
-            sw_code = caps.get("light_caps", {}).get("switch_dp") or ("20" if "20" in dps else "1")
-            commands.append({"code": sw_code, "value": True})
+            commands.append({"code": _resolve_switch_code(), "value": True})
 
         elif action == "turn_off":
-            sw_code = caps.get("light_caps", {}).get("switch_dp") or ("20" if "20" in dps else "1")
-            commands.append({"code": sw_code, "value": False})
+            commands.append({"code": _resolve_switch_code(), "value": False})
 
         elif action == "set_brightness":
             val = int(params.get("brightness", 100))  # 1..100%
