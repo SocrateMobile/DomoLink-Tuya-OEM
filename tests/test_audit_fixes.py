@@ -291,6 +291,10 @@ def test_v3_phase_b64_decoder_and_panel_widgets() -> None:
     for marker in ("ctrl-cover-btn", "ctrl-climate-step", "ctrl-mode-pill", "ctrl-lock-unlock", "_decodeTuyaHsvHex", "_decodePhaseB64"):
         assert marker in panel_js, marker
 
+    coord_src = (COMP_DIR / "coordinator.py").read_text(encoding="utf-8")
+    assert "_apply_optimistic_dps" in coord_src
+    assert 'dev["caps"] = parse_device_capabilities(dev, self.overrides)' in coord_src
+
 
 
 

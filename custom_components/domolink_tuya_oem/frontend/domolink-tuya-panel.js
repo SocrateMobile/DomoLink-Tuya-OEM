@@ -1486,11 +1486,24 @@ class DomolinkTuyaPanel extends HTMLElement {
       const unit = String(p.unit || "");
       const val = p.value;
 
-      if (out.temp === null && (code.includes("temp_current") || code.includes("va_temperature") || name.includes("température") || name.includes("温度") || unit === "℃" || unit === "°C")) {
+      if (dev.device_type === "cover" && (code === "control" || code === "mach_operate")) {
+        out.coverControlDp = dpId;
+      } else if (dev.device_type === "cover" && (code === "percent_state" || code === "percent_control" || code === "position" || (unit === "%" && typeof val === "number"))) {
+        const n = Number(val);
+        if (!Number.isNaN(n)) {
+          // Prefer real current position (percent_state) over target (percent_control)
+          if (code === "percent_state" || out.coverPos === null) {
+            out.coverPos = Math.max(0, Math.min(100, Math.round(n)));
+          }
+        }
+        if (p.writable && (code === "percent_control" || code === "position" || !out.coverPosDp)) {
+          out.coverPosDp = dpId;
+        }
+      } else if (out.temp === null && dev.device_type !== "cover" && (code.includes("temp_current") || code.includes("va_temperature") || name.includes("température") || name.includes("温度") || unit === "℃" || unit === "°C")) {
         if (!code.includes("max") && !code.includes("min") && !code.includes("alarm") && !code.includes("unit") && !code.includes("set")) {
           out.temp = normTemp(val);
         }
-      } else if (out.hum === null && (code.includes("humidity") || name.includes("humidité") || name.includes("湿度") || (unit === "%" && (code.includes("hum") || dpId === "2")))) {
+      } else if (out.hum === null && dev.device_type !== "cover" && (code.includes("humidity") || name.includes("humidité") || name.includes("湿度") || (unit === "%" && code.includes("hum")))) {
         if (!code.includes("max") && !code.includes("min") && !code.includes("alarm") && !code.includes("bat")) {
           out.hum = normHum(val);
         }
@@ -1587,7 +1600,15 @@ class DomolinkTuyaPanel extends HTMLElement {
       else if ("switch" in rawDps) out.isOn = Boolean(rawDps["switch"]);
     }
 
-    // Extract light brightness % (auto-detect v1 0-255 vs v2 0-1000)
+      // Fallback to raw_dps for cover position when schema is absent
+      if (dev.device_type === "cover" && out.coverPos === null) {
+        const rawPos = rawDps["percent_state"] ?? rawDps["3"] ?? rawDps["percent_control"] ?? rawDps["2"] ?? rawDps["position"];
+        if (typeof rawPos === "number") {
+          out.coverPos = Math.max(0, Math.min(100, Math.round(rawPos)));
+        }
+      }
+
+      // Extract light brightness % (auto-detect v1 0-255 vs v2 0-1000)
     if (dev.device_type === "light") {
       const caps = dev.light_caps || {};
       const bDp = caps.bright_dp;

@@ -84,6 +84,7 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
         """Handle real-time unsolicited state push from Tuya local device."""
         if self.data and dev_id in self.data:
             self.data[dev_id].setdefault("dps_status", {}).update(new_dps)
+            self.data[dev_id]["caps"] = parse_device_capabilities(self.data[dev_id], self.overrides)
             self.async_set_updated_data(self.data)
 
     async def async_start_local_discovery(self) -> None:
@@ -420,6 +421,19 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
 
         return {}
 
+    def _apply_optimistic_dps(self, device_id: str, commands: list[dict[str, Any]]) -> None:
+        """Immediately sync dps_status AND parsed_dps (caps) after a successful command."""
+        if not self.data or device_id not in self.data:
+            return
+        dev = self.data[device_id]
+        dps = dev.setdefault("dps_status", {})
+        for cmd in commands:
+            dps[str(cmd["code"])] = cmd["value"]
+            if isinstance(dev.get("dps"), dict):
+                dev["dps"][str(cmd["code"])] = cmd["value"]
+        dev["caps"] = parse_device_capabilities(dev, self.overrides)
+        self.async_set_updated_data(self.data)
+
     async def async_send_command(self, device_id: str, commands: list[dict[str, Any]]) -> bool:
         """Send command (prioritizing ultra-fast Local LAN, fallback to Cloud)."""
         # 1. Try local LAN execution if device is registered locally
@@ -427,11 +441,7 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
             try:
                 success = await self.local_devices[device_id].async_send_command(commands)
                 if success:
-                    if self.data and device_id in self.data:
-                        dps = self.data[device_id].setdefault("dps_status", {})
-                        for cmd in commands:
-                            dps[str(cmd["code"])] = cmd["value"]
-                        self.async_set_updated_data(self.data)
+                    self._apply_optimistic_dps(device_id, commands)
                     return True
             except Exception as err:
                 _LOGGER.debug("Local command to %s failed (%s), trying cloud fallback", device_id, err)
@@ -439,21 +449,15 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
         # 2. Try mobile client fallback
         if self.mobile_client:
             success = await self.mobile_client.send_command(device_id, commands)
-            if success and self.data and device_id in self.data:
-                dps = self.data[device_id].setdefault("dps_status", {})
-                for cmd in commands:
-                    dps[str(cmd["code"])] = cmd["value"]
-                self.async_set_updated_data(self.data)
+            if success:
+                self._apply_optimistic_dps(device_id, commands)
             return success
 
         # 3. Try developer cloud client fallback
         if self.client:
             success = await self.client.send_command(device_id, commands)
-            if success and self.data and device_id in self.data:
-                dps = self.data[device_id].setdefault("dps_status", {})
-                for cmd in commands:
-                    dps[str(cmd["code"])] = cmd["value"]
-                self.async_set_updated_data(self.data)
+            if success:
+                self._apply_optimistic_dps(device_id, commands)
             return success
 
         return False
