@@ -520,7 +520,7 @@ def test_platforms_include_number_and_select():
     const_spec.loader.exec_module(const)
     assert "number" in const.PLATFORMS
     assert "select" in const.PLATFORMS
-    assert const.VERSION == "3.2.0"
+    assert const.VERSION == "3.2.1"
 
 
 def test_tinytuya_local_device_integration():
@@ -674,8 +674,27 @@ def test_amicura_litter_box_classification_and_caps():
     assert classify_device(lan_dev) == "pet"
     lan_caps = parse_device_capabilities(lan_dev)
     assert lan_caps["pet_caps"]["clean_dp"] == "9"
+    assert lan_caps["pet_caps"]["auto_clean_dp"] == "4"
     assert lan_caps["pet_caps"]["empty_dp"] == "101"
     assert lan_caps["pet_caps"]["level_dp"] == "102"
+
+    # With schema (e.g. Konyks litter box where 101=Sécurité enfant, 102=Upload roller state ro)
+    konyks_litter = {
+        "id": "litter_konyks",
+        "name": "Litière",
+        "dps_status": {"4": True, "9": False, "101": False, "102": "true"},
+        "schema_info": [
+            {"id": 4, "code": "switch_4", "name": "Interrupteur", "mode": "rw", "type": "bool"},
+            {"id": 9, "code": "manual_clean", "name": "Nettoyage manuel", "mode": "rw", "type": "bool"},
+            {"id": 101, "code": "child_lock", "name": "Sécurité enfant", "mode": "rw", "type": "bool"},
+            {"id": 102, "code": "upload_roller_state", "name": "Upload roller state", "mode": "ro", "type": "raw"},
+        ],
+    }
+    k_caps = parse_device_capabilities(konyks_litter)
+    assert k_caps["pet_caps"]["clean_dp"] == "9"
+    assert k_caps["pet_caps"]["child_lock_dp"] == "101"
+    assert k_caps["pet_caps"]["empty_dp"] is None
+    assert k_caps["pet_caps"]["level_dp"] is None
 
 
 def test_universal_tuya_categories_classification():

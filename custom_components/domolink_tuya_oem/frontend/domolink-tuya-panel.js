@@ -1676,8 +1676,13 @@ class DomolinkTuyaPanel extends HTMLElement {
         if (p.writable) out.coverPosDp = dpId;
       } else if (code === "lock_motor_state" || code === "closed_opened") {
         out.lockUnlocked = Boolean(val);
-      } else if (code === "remote_no_dp_key" || code === "unlock_ble") {
-        out.unlockDp = dpId;
+        if (p.writable && p.type === "bool" && !out.unlockDp) {
+          out.unlockDp = dpId;
+        }
+      } else if (code === "unlock_app" || code === "remote_no_dp_key" || code === "unlock_ble") {
+        if (p.type === "bool" && p.writable) {
+          out.unlockDp = dpId;
+        }
       } else if (code === "pm25") {
         const n = Number(val);
         if (!Number.isNaN(n)) out.pm25 = Math.round(n);
@@ -2259,12 +2264,13 @@ class DomolinkTuyaPanel extends HTMLElement {
       const duration = pc.duration_dp ? dps[pc.duration_dp] : (dps["excretion_time_day"] ?? dps["8"]);
       const binFull = pc.bin_full_dp ? Boolean(dps[pc.bin_full_dp]) : Boolean(dps["trash_status"] || dps["bin_full"] || dps["litter_full"]);
 
-      const cleanDp = pc.clean_dp || (dps["manual_clean"] !== undefined ? "manual_clean" : (dps["clean"] !== undefined ? "clean" : "9"));
-      const emptyDp = pc.empty_dp || (dps["pour_sand"] !== undefined ? "pour_sand" : (dps["empty"] !== undefined ? "empty" : "101"));
-      const levelDp = pc.level_dp || (dps["smooth_sand"] !== undefined ? "smooth_sand" : (dps["level"] !== undefined ? "level" : "102"));
+      const cleanDp = pc.clean_dp || (dps["manual_clean"] !== undefined ? "manual_clean" : (dps["clean"] !== undefined ? "clean" : ("9" in dps ? "9" : null)));
+      const emptyDp = pc.empty_dp || (dps["pour_sand"] !== undefined ? "pour_sand" : (dps["empty"] !== undefined ? "empty" : null));
+      const levelDp = pc.level_dp || (dps["smooth_sand"] !== undefined ? "smooth_sand" : (dps["level"] !== undefined ? "level" : null));
       const autoCleanDp = pc.auto_clean_dp || (dps["auto_clean"] !== undefined ? "auto_clean" : (dps["4"] !== undefined ? "4" : null));
       const deoDp = pc.deodorize_dp || (dps["deodorization"] !== undefined ? "deodorization" : (dps["deodorize"] !== undefined ? "deodorize" : (dps["17"] !== undefined ? "17" : null)));
       const lockDp = pc.child_lock_dp || (dps["child_lock"] !== undefined ? "child_lock" : null);
+      const isCleaning = cleanDp ? Boolean(dps[cleanDp]) : false;
 
       return `
         <div class="control-row" style="margin-bottom: 8px;">
@@ -2279,9 +2285,9 @@ class DomolinkTuyaPanel extends HTMLElement {
         </div>
 
         <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
-          <button class="btn-action primary btn-pet-action" data-dev-id="${dev.id}" data-dp="${cleanDp}">🧹 Nettoyer</button>
-          <button class="btn-action btn-pet-action" data-dev-id="${dev.id}" data-dp="${emptyDp}">🗑️ Vider</button>
-          <button class="btn-action btn-pet-action" data-dev-id="${dev.id}" data-dp="${levelDp}">✨ Lisser</button>
+          ${cleanDp ? `<button class="btn-action primary btn-pet-action" data-dev-id="${dev.id}" data-dp="${cleanDp}" data-next="${isCleaning ? "false" : "true"}">${isCleaning ? "⏹️ Stopper nettoyage" : "🧹 Nettoyer"}</button>` : ""}
+          ${emptyDp ? `<button class="btn-action btn-pet-action" data-dev-id="${dev.id}" data-dp="${emptyDp}" data-next="true">🗑️ Vider</button>` : ""}
+          ${levelDp ? `<button class="btn-action btn-pet-action" data-dev-id="${dev.id}" data-dp="${levelDp}" data-next="true">✨ Lisser</button>` : ""}
         </div>
 
         ${autoCleanDp ? `
@@ -2929,7 +2935,8 @@ class DomolinkTuyaPanel extends HTMLElement {
     // Pet / Litter Box & Universal Actions & Toggles
     root.querySelectorAll(".btn-pet-action").forEach((btn) => {
       btn.onclick = () => {
-        this._sendRawDp(btn.dataset.devId, btn.dataset.dp, true);
+        const nextVal = btn.dataset.next !== undefined ? btn.dataset.next === "true" : true;
+        this._sendRawDp(btn.dataset.devId, btn.dataset.dp, nextVal);
       };
     });
 

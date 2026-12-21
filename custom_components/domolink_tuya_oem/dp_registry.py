@@ -321,7 +321,7 @@ def parse_device_capabilities(dev_data: dict[str, Any], user_overrides: dict[str
     # Pet / Litter Box capabilities
     pet_caps: dict[str, Any] = {}
     if dev_type == "pet":
-        pet_caps = _detect_pet_caps(dps)
+        pet_caps = _detect_pet_caps(dps, parsed_dps)
 
     return {
         "device_id": dev_id,
@@ -693,7 +693,7 @@ def _detect_camera_caps(dps: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _detect_pet_caps(dps: dict[str, Any]) -> dict[str, Any]:
+def _detect_pet_caps(dps: dict[str, Any], parsed_dps: dict[str, ParsedDP] | None = None) -> dict[str, Any]:
     """Detect specific DPs used by a pet / self-cleaning cat litter box device."""
     def _pick(*candidates: str) -> str | None:
         for c in candidates:
@@ -701,14 +701,31 @@ def _detect_pet_caps(dps: dict[str, Any]) -> dict[str, Any]:
                 return c
         return None
 
+    def _pick_by_name(*keywords: str) -> str | None:
+        if not parsed_dps:
+            return None
+        for dp_id, pd in parsed_dps.items():
+            label = f"{pd.code} {pd.name}".lower()
+            if any(k in label for k in keywords) and pd.writable:
+                return dp_id
+        return None
+
+    clean_dp = _pick("manual_clean", "clean", "clean_switch") or _pick_by_name("nettoyage manuel", "manual_clean") or ("9" if "9" in dps else None)
+    auto_clean_dp = _pick("auto_clean") or _pick_by_name("nettoyage auto", "auto_clean") or ("4" if "4" in dps else None)
+    empty_dp = _pick("pour_sand", "empty", "empty_cat_litter") or _pick_by_name("vidange", "pour_sand", "empty_cat_litter")
+    level_dp = _pick("smooth_sand", "level") or _pick_by_name("lissage", "smooth_sand")
+    deodorize_dp = _pick("deodorization", "deodorize", "uv") or _pick_by_name("désodoris", "deodoriz") or ("17" if "17" in dps else None)
+    child_lock_dp = _pick("child_lock") or _pick_by_name("enfant", "child_lock")
+    light_dp = _pick("light", "16")
+
     return {
-        "clean_dp": _pick("manual_clean", "clean", "9"),
-        "auto_clean_dp": _pick("auto_clean", "4"),
-        "empty_dp": _pick("pour_sand", "empty", "empty_cat_litter", "101"),
-        "level_dp": _pick("smooth_sand", "level", "102"),
-        "deodorize_dp": _pick("deodorization", "deodorize", "uv", "17", "1"),
-        "child_lock_dp": _pick("child_lock", "103"),
-        "light_dp": _pick("light", "16"),
+        "clean_dp": clean_dp,
+        "auto_clean_dp": auto_clean_dp,
+        "empty_dp": empty_dp,
+        "level_dp": level_dp,
+        "deodorize_dp": deodorize_dp,
+        "child_lock_dp": child_lock_dp,
+        "light_dp": light_dp,
         "sleep_dp": _pick("sleep", "quiet_mode", "do_not_disturb"),
         "kitten_dp": _pick("kitten_mode"),
         "delay_dp": _pick("delay_clean_time", "5"),
