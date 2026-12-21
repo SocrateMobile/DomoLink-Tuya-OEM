@@ -128,6 +128,7 @@ async def ws_get_dashboard(
                 "entry_id": entry_id,
                 "light_caps": caps.get("light_caps") or {},
                 "camera_caps": caps.get("camera_caps") or {},
+                "pet_caps": caps.get("pet_caps") or {},
                 "parsed_dps": parsed_dps_json,
                 "raw_dps": dev.get("dps_status") or dev.get("dps") or {},
             })

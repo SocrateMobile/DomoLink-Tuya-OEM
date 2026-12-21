@@ -21,18 +21,70 @@ SWITCH_CATEGORIES = {"kg", "cz", "pc", "tdq", "dlq", "zn", "zncz", "wkcz"}
 CAMERA_CATEGORIES = {"sp", "znmj", "lyj", "mk", "sjsb", "camerad"}
 CLIMATE_CATEGORIES = {"wk", "wkf", "qn", "kt", "rs", "ktkzq"}
 COVER_CATEGORIES = {"cl", "clkg", "ckmkzq", "jdcljqr", "mc"}
-SENSOR_CATEGORIES = {"wsdcg", "ldcg", "pm25", "co2bj", "hjjcy", "ywbj", "rqbj", "wg2"}
-SECURITY_CATEGORIES = {"pir", "mcs", "sj", "sos", "zd", "sg", "ms", "jtmspro"}
+SENSOR_CATEGORIES = {"wsdcg", "ldcg", "pm25", "co2bj", "hjjcy", "ywbj", "rqbj", "wg2", "szj", "zjq", "qxj", "ydcgq"}
+SECURITY_CATEGORIES = {"pir", "mcs", "sj", "sos", "zd", "sg", "ms", "jtmspro", "videolock", "szms", "hps", "cobj", "mal"}
+PET_CATEGORIES = {"msp", "cwwsq", "cwq", "cwysj", "mzj"}
+IRRIGATION_CATEGORIES = {"sfkzq", "ggq", "fskg"}
+APPLIANCE_CATEGORIES = {"yyj", "sd", "xyj", "xwj", "kfj", "bx", "dgnzk", "ds", "tv", "ykq", "fs", "cs", "kj"}
+EV_CATEGORIES = {"cdz", "qcz", "xny", "ev", "obd"}
+
+VALID_DEVICE_TYPES = (
+    "light",
+    "switch",
+    "camera",
+    "sensor",
+    "security",
+    "climate",
+    "cover",
+    "pet",
+    "irrigation",
+    "appliance",
+    "ev",
+)
 
 # Keywords for semantic classification
 LIGHT_KEYWORDS = ("ampoule", "bulb", "light", "lampe", "spot", "ruban", "strip", "e27", "gu10", "e14", "plafonnier", "luminaire", "led")
 CAMERA_KEYWORDS = ("camera", "caméra", "cctv", "cam", "ipc", "webcam")
-CLIMATE_KEYWORDS = ("thermostat", "radiateur", "heater", "climatiseur", "clim", "vanne", "trv")
-COVER_KEYWORDS = ("volet", "shutter", "blind", "curtain", "store", "garage")
-SECURITY_KEYWORDS = ("mouvement", "motion", "pir", "detecteur", "détecteur", "porte", "door", "fenetre", "fenêtre", "contact", "fumee", "fumée", "smoke", "fuite", "leak", "flood", "serrure", "lock", "clavier", "keypad")
-SENSOR_KEYWORDS = ("termo", "thermo", "hygro", "température", "temperature", "humidit", "bridge", "gateway", "passerelle")
+CLIMATE_KEYWORDS = ("thermostat", "radiateur", "heater", "climatiseur", "clim", "vanne", "trv", "chauffe-eau", "pac")
+COVER_KEYWORDS = ("volet", "shutter", "blind", "curtain", "store", "garage", "portail", "gate")
+SECURITY_KEYWORDS = (
+    "mouvement", "motion", "pir", "radar", "mmwave", "detecteur", "détecteur",
+    "porte", "door", "fenetre", "fenêtre", "contact", "fumee", "fumée", "smoke",
+    "incendie", "fire", "monoxyde", "gaz", "gas", "fuite", "leak", "flood",
+    "sirène", "sirene", "alarme", "alarm", "serrure", "lock", "empreinte",
+    "fingerprint", "digicode", "verrou", "clavier", "keypad",
+)
+SENSOR_KEYWORDS = (
+    "termo", "thermo", "hygro", "température", "temperature", "humidit",
+    "bridge", "gateway", "passerelle", "piscine", "pool", "qualité eau",
+    "qualite eau", "water quality", "ph", "orp", "chlore", "tds",
+    "salinité", "salinite", "qualité air", "qualite air", "air quality",
+    "co2", "pm25", "voc", "météo", "meteo", "pluie", "sol", "soil",
+)
 SWITCH_KEYWORDS = ("prise", "socket", "plug", "switch", "interrupteur", "multiprise", "relais", "relay")
-PET_KEYWORDS = ("litiere", "litière", "litter", "cat", "chat", "pet", "croquette", "feeder")
+PET_KEYWORDS = ("litiere", "litière", "litter", "amicura", "cura", "cat_litter", "catlitter", "cat", "chat", "pet", "croquette", "feeder", "tonepie", "petkit", "litterbox")
+PET_DP_KEYS = (
+    "cat_weight",
+    "excretion_times_day",
+    "excretion_time_day",
+    "auto_clean",
+    "manual_clean",
+    "pour_sand",
+    "smooth_sand",
+    "delay_clean_time",
+    "trash_status",
+    "bin_full",
+    "litter_full",
+    "deodorization",
+    "deodorize",
+)
+IRRIGATION_KEYWORDS = ("arrosage", "irrigation", "sprinkler", "goutte", "vanne eau", "water valve", "électrovanne", "electrovanne")
+APPLIANCE_KEYWORDS = (
+    "hotte", "hood", "aspirateur", "vacuum", "robot", "tv", "télé", "television",
+    "telecommande", "télécommande", "lave-linge", "lave-vaisselle", "four", "oven",
+    "frigo", "cafetiere", "cafetière", "purificateur", "purifier", "ventilateur", "deshumidificateur", "déshumidificateur",
+)
+EV_KEYWORDS = ("borne", "wallbox", "evse", "voiture", "vehicule", "véhicule", "obd", "chargeur ev")
 
 
 def resolve_device_icon(icon_url: str | None, category: str = "") -> str:
@@ -110,8 +162,8 @@ class ParsedDP:
 
 
 def classify_device(dev_data: dict[str, Any], user_override: str | None = None) -> str:
-    """Classify device into one of: 'light', 'switch', 'camera', 'sensor', 'security', 'climate', 'cover'."""
-    if user_override and user_override in ("light", "switch", "camera", "sensor", "security", "climate", "cover"):
+    """Classify device into one of the supported DomoLink Tuya device types."""
+    if user_override and user_override in VALID_DEVICE_TYPES:
         return user_override
 
     cat = (dev_data.get("category") or "").lower()
@@ -124,6 +176,14 @@ def classify_device(dev_data: dict[str, Any], user_override: str | None = None) 
         return "light"
     if cat in CAMERA_CATEGORIES:
         return "camera"
+    if cat in PET_CATEGORIES:
+        return "pet"
+    if cat in IRRIGATION_CATEGORIES:
+        return "irrigation"
+    if cat in EV_CATEGORIES:
+        return "ev"
+    if cat in APPLIANCE_CATEGORIES:
+        return "appliance"
     if cat in CLIMATE_CATEGORIES:
         return "climate"
     if cat in COVER_CATEGORIES:
@@ -135,9 +195,19 @@ def classify_device(dev_data: dict[str, Any], user_override: str | None = None) 
     if cat in SWITCH_CATEGORIES:
         return "switch"
 
-    # 2. Pet appliances (e.g. smart litter boxes, feeders) must never be misclassified as cameras
-    if cat in ("msp", "cwwsq", "cwysj") or any(k in name for k in PET_KEYWORDS) or any(k in prod_name for k in PET_KEYWORDS):
-        return "switch"
+    # 2. Pet appliances (e.g. Amicura 65L smart litter boxes, feeders) must never be misclassified as cameras
+    if any(k in name for k in PET_KEYWORDS) or any(k in prod_name for k in PET_KEYWORDS) or any(k in dps for k in PET_DP_KEYS):
+        return "pet"
+
+    # 2b. Irrigation, Lock, EV, Appliance Keywords & DPs
+    if any(k in name for k in IRRIGATION_KEYWORDS) or any(k in prod_name for k in IRRIGATION_KEYWORDS) or any(k in dps for k in ("water_total", "flow_rate", "weather_delay", "irrigation_mode")):
+        return "irrigation"
+
+    if any(k in name for k in EV_KEYWORDS) or any(k in prod_name for k in EV_KEYWORDS) or any(k in dps for k in ("charge_cur_set", "energy_once", "charge_state", "work_state_ev")):
+        return "ev"
+
+    if any(k in name for k in APPLIANCE_KEYWORDS) or any(k in prod_name for k in APPLIANCE_KEYWORDS) or any(k in dps for k in ("hood_light", "suction", "clean_area", "clean_time")):
+        return "appliance"
 
     # 3. Camera DPs & Keywords (semantic camera DPs only — never generic custom numeric DPs 101-255)
     if any(k in name for k in CAMERA_KEYWORDS) or any(k in prod_name for k in CAMERA_KEYWORDS):
@@ -174,16 +244,16 @@ def classify_device(dev_data: dict[str, Any], user_override: str | None = None) 
     if "percent_control" in dps or ("control" in dps and str(dps.get("control")).lower() in ("open", "close", "stop")):
         return "cover"
 
-    # 6. Security (motion / door / smoke / leak)
+    # 6. Security (motion / radar / door / smoke / fire / co / gas / leak)
     if any(k in name for k in SECURITY_KEYWORDS) or any(k in prod_name for k in SECURITY_KEYWORDS):
         return "security"
-    if any(k in dps for k in ("pir", "doorcontact_state", "presence_state", "watersensor_state", "smoke_sensor_state")):
+    if any(k in dps for k in ("pir", "doorcontact_state", "presence_state", "human_motion_state", "watersensor_state", "smoke_sensor_state", "smoke_sensor_status", "gas_sensor_state", "co_state", "target_dis_closest", "unlock_fingerprint", "unlock_password", "unlock_card", "unlock_app", "lock_motor_state", "door_opened")):
         return "security"
 
-    # 7. Environment Sensors & Bridges (e.g. Konyks Termo, hygro, G30 bridge)
+    # 7. Environment / Pool Water Quality / Air Quality Sensors & Bridges
     if any(k in name for k in SENSOR_KEYWORDS) or any(k in prod_name for k in SENSOR_KEYWORDS):
         return "sensor"
-    if any(k in dps for k in ("va_temperature", "va_humidity", "humidity_value")):
+    if any(k in dps for k in ("va_temperature", "va_humidity", "humidity_value", "ph", "orp", "tds", "ec", "salinity", "cl", "co2_value", "pm25_value", "voc_value", "ch2o_value", "soil_moisture")):
         return "sensor"
 
     # 8. Default fallback: switch
@@ -248,6 +318,11 @@ def parse_device_capabilities(dev_data: dict[str, Any], user_overrides: dict[str
     if dev_type == "camera":
         camera_caps = _detect_camera_caps(dps)
 
+    # Pet / Litter Box capabilities
+    pet_caps: dict[str, Any] = {}
+    if dev_type == "pet":
+        pet_caps = _detect_pet_caps(dps)
+
     return {
         "device_id": dev_id,
         "name": overrides.get("custom_name") or dev_data.get("name") or dev_data.get("custom_name") or f"Appareil {dev_id[:6]}",
@@ -263,6 +338,7 @@ def parse_device_capabilities(dev_data: dict[str, Any], user_overrides: dict[str
         "schema_specs": schema_specs,
         "light_caps": light_caps,
         "camera_caps": camera_caps,
+        "pet_caps": pet_caps,
     }
 
 
@@ -273,14 +349,212 @@ def _parse_single_dp(code: str, val: Any, dev_type: str) -> ParsedDP:
     unit = None
     scale = 1.0
     name = f"DP {code}"
+    writable = True
+    options = None
 
     if isinstance(val, bool):
         dp_type = "bool"
     elif isinstance(val, (int, float)):
         dp_type = "int" if isinstance(val, int) else "float"
 
+    # Pet / Cat Litter Box DPs (Amicura 65L / Cura / Tuya msp)
+    if (dev_type == "pet" and code == "4") or code == "auto_clean":
+        name = "Nettoyage automatique"
+        dp_type = "bool"
+    elif code in ("manual_clean", "clean") or (dev_type == "pet" and code == "9"):
+        name = "Nettoyage manuel"
+        dp_type = "bool"
+    elif code in ("pour_sand", "empty", "empty_cat_litter") or (dev_type == "pet" and code == "101"):
+        name = "Vidange complète"
+        dp_type = "bool"
+    elif code in ("smooth_sand", "level") or (dev_type == "pet" and code == "102"):
+        name = "Lissage de la litière"
+        dp_type = "bool"
+    elif code in ("deodorization", "deodorize", "uv") or (dev_type == "pet" and code == "17" and isinstance(val, bool)):
+        name = "Désodorisation / UV"
+        dp_type = "bool"
+    elif code == "child_lock":
+        name = "Verrouillage enfant"
+        dp_type = "bool"
+    elif code in ("sleep", "quiet_mode", "do_not_disturb"):
+        name = "Mode nuit"
+        dp_type = "bool"
+    elif code == "kitten_mode":
+        name = "Mode chaton"
+        dp_type = "bool"
+    elif code == "light" or (dev_type == "pet" and code == "16"):
+        name = "Éclairage / Veilleuse"
+        dp_type = "bool"
+    elif code == "delay_clean_time" or (dev_type == "pet" and code == "5"):
+        name = "Délai avant nettoyage"
+        dp_type = "int"
+        unit = "min"
+    elif code == "cat_weight" or (dev_type == "pet" and code == "6"):
+        name = "Poids du chat"
+        dp_type = "float"
+        unit = "kg"
+        scale = 0.001 if isinstance(val, (int, float)) and val > 100 else 1.0
+        writable = False
+    elif code == "excretion_times_day" or (dev_type == "pet" and code == "7"):
+        name = "Passages du jour"
+        dp_type = "int"
+        writable = False
+    elif code == "excretion_time_day" or (dev_type == "pet" and code == "8"):
+        name = "Durée dernier passage"
+        dp_type = "int"
+        unit = "s"
+        writable = False
+    elif code in ("trash_status", "bin_full", "litter_full"):
+        name = "Bac à déchets plein"
+        dp_type = "bool"
+        writable = False
+    elif code in ("cat_in", "cat_near"):
+        name = "Présence chat"
+        dp_type = "bool"
+        writable = False
+    elif dev_type == "pet" and code in ("status", "24"):
+        name = "Statut"
+        dp_type = "enum"
+        writable = False
+        options = ["standby", "clean", "cat_in", "cat_near", "clear_sand", "deodorization", "level", "pause"]
+    elif dev_type == "pet" and code in ("fault", "22"):
+        name = "Alerte / Défaut"
+        dp_type = "string"
+        writable = False
+    # Pool / Water quality DPs
+    elif code == "ph":
+        name = "pH Eau"
+        dp_type = "float"
+        unit = "pH"
+        scale = 0.01 if isinstance(val, (int, float)) and val > 20 else 1.0
+        writable = False
+    elif code == "orp":
+        name = "ORP (Redox)"
+        dp_type = "int"
+        unit = "mV"
+        writable = False
+    elif code == "tds":
+        name = "TDS"
+        dp_type = "int"
+        unit = "ppm"
+        writable = False
+    elif code == "ec":
+        name = "Conductivité (EC)"
+        dp_type = "int"
+        unit = "µS/cm"
+        writable = False
+    elif code == "salinity":
+        name = "Salinité"
+        dp_type = "int"
+        unit = "ppm"
+        writable = False
+    elif code in ("cl", "chlorine", "free_chlorine"):
+        name = "Chlore"
+        dp_type = "float"
+        unit = "mg/L"
+        scale = 0.1 if isinstance(val, (int, float)) and val > 20 else 1.0
+        writable = False
+    elif code == "water_temp":
+        name = "Température eau"
+        dp_type = "float"
+        unit = "°C"
+        scale = 0.1 if isinstance(val, (int, float)) and val > 100 else 1.0
+        writable = False
+    # Air quality & Weather DPs
+    elif code in ("co2_value", "co2"):
+        name = "CO2"
+        dp_type = "int"
+        unit = "ppm"
+        writable = False
+    elif code in ("pm25_value", "pm25"):
+        name = "Particules PM2.5"
+        dp_type = "int"
+        unit = "µg/m³"
+        writable = False
+    elif code in ("pm10_value", "pm10"):
+        name = "Particules PM10"
+        dp_type = "int"
+        unit = "µg/m³"
+        writable = False
+    elif code in ("voc_value", "tvoc"):
+        name = "COV (TVOC)"
+        dp_type = "float"
+        unit = "ppm"
+        writable = False
+    elif code in ("ch2o_value", "hcho"):
+        name = "Formaldéhyde (HCHO)"
+        dp_type = "float"
+        unit = "mg/m³"
+        writable = False
+    elif code == "soil_moisture":
+        name = "Humidité du sol"
+        dp_type = "int"
+        unit = "%"
+        writable = False
+    # Radar mmWave / Security / Fire / Gas / CO
+    elif code == "target_dis_closest":
+        name = "Distance cible"
+        dp_type = "float"
+        unit = "m"
+        scale = 0.01 if isinstance(val, (int, float)) and val > 20 else 1.0
+        writable = False
+    elif code == "radar_sensitivity":
+        name = "Sensibilité radar"
+        dp_type = "int"
+    elif code == "presence_state":
+        name = "Présence"
+        dp_type = "string"
+        writable = False
+    elif code == "human_motion_state":
+        name = "Mouvement humain"
+        dp_type = "string"
+        writable = False
+    elif code in ("gas_sensor_state", "co_state", "smoke_sensor_status"):
+        name = "Alerte Gaz / Fumée / CO"
+        dp_type = "string"
+        writable = False
+    # Irrigation
+    elif code in ("water_total", "total_water"):
+        name = "Volume d'eau total"
+        dp_type = "float"
+        unit = "L"
+        writable = False
+    elif code == "flow_rate":
+        name = "Débit d'eau"
+        dp_type = "float"
+        unit = "L/min"
+        writable = False
+    elif code in ("countdown_1", "countdown"):
+        name = "Minuteur"
+        dp_type = "int"
+        unit = "s"
+    # Smart Locks
+    elif code == "residual_electricity":
+        name = "Batterie serrure"
+        dp_type = "int"
+        unit = "%"
+        writable = False
+    elif code in ("door_opened", "lock_motor_state"):
+        name = "État serrure / porte"
+        dp_type = "bool"
+        writable = False
+    # EV Chargers & Vehicles
+    elif code == "charge_cur_set":
+        name = "Courant de charge"
+        dp_type = "int"
+        unit = "A"
+    elif code == "energy_once":
+        name = "Énergie session"
+        dp_type = "float"
+        unit = "kWh"
+        scale = 0.01
+        writable = False
+    elif code in ("charge_state", "work_state_ev"):
+        name = "Statut charge EV"
+        dp_type = "string"
+        writable = False
     # Mapping by known code/id
-    if code in ("20", "switch_led", "1", "switch", "switch_1"):
+    elif code in ("20", "switch_led", "1", "switch", "switch_1"):
         if dev_type == "light" or isinstance(val, bool):
             name = "Interrupteur"
             dp_type = "bool"
@@ -356,9 +630,10 @@ def _parse_single_dp(code: str, val: Any, dev_type: str) -> ParsedDP:
         dp_type=dp_type,
         value=val,
         raw_value=val,
-        writable=True,
+        writable=writable,
         unit=unit,
         scale=scale,
+        options=options,
     )
 
 
@@ -415,4 +690,33 @@ def _detect_camera_caps(dps: dict[str, Any]) -> dict[str, Any]:
         "siren_dp": siren_dp,
         "nightvision_dp": nightvision_dp,
         "motion_pic_dp": motion_pic_dp,
+    }
+
+
+def _detect_pet_caps(dps: dict[str, Any]) -> dict[str, Any]:
+    """Detect specific DPs used by a pet / self-cleaning cat litter box device."""
+    def _pick(*candidates: str) -> str | None:
+        for c in candidates:
+            if c in dps:
+                return c
+        return None
+
+    return {
+        "clean_dp": _pick("manual_clean", "clean", "9"),
+        "auto_clean_dp": _pick("auto_clean", "4"),
+        "empty_dp": _pick("pour_sand", "empty", "empty_cat_litter", "101"),
+        "level_dp": _pick("smooth_sand", "level", "102"),
+        "deodorize_dp": _pick("deodorization", "deodorize", "uv", "17", "1"),
+        "child_lock_dp": _pick("child_lock", "103"),
+        "light_dp": _pick("light", "16"),
+        "sleep_dp": _pick("sleep", "quiet_mode", "do_not_disturb"),
+        "kitten_dp": _pick("kitten_mode"),
+        "delay_dp": _pick("delay_clean_time", "5"),
+        "weight_dp": _pick("cat_weight", "6"),
+        "visits_dp": _pick("excretion_times_day", "7"),
+        "duration_dp": _pick("excretion_time_day", "8"),
+        "bin_full_dp": _pick("trash_status", "bin_full", "litter_full"),
+        "presence_dp": _pick("cat_in", "cat_near"),
+        "status_dp": _pick("status", "24"),
+        "fault_dp": _pick("fault", "22"),
     }

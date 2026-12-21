@@ -61,6 +61,83 @@ BINARY_SENSOR_TYPES = {
         "name": "Alerte mouvement caméra",
         "device_class": BinarySensorDeviceClass.MOTION,
     },
+    # Pet / Self-cleaning Cat Litter Box binary sensors
+    "trash_status": {
+        "name": "Bac à déchets plein",
+        "device_class": BinarySensorDeviceClass.PROBLEM,
+    },
+    "bin_full": {
+        "name": "Bac à déchets plein",
+        "device_class": BinarySensorDeviceClass.PROBLEM,
+    },
+    "litter_full": {
+        "name": "Bac à déchets plein",
+        "device_class": BinarySensorDeviceClass.PROBLEM,
+    },
+    "cat_in": {
+        "name": "Présence chat",
+        "device_class": BinarySensorDeviceClass.OCCUPANCY,
+    },
+    "cat_near": {
+        "name": "Présence chat",
+        "device_class": BinarySensorDeviceClass.OCCUPANCY,
+    },
+    "103": {
+        "name": "Bac à déchets plein",
+        "device_class": BinarySensorDeviceClass.PROBLEM,
+        "pet_ro_only": True,
+    },
+    # Fire / Smoke / Gas / CO / Security / Radar
+    "gas_sensor_state": {
+        "name": "Fuite de gaz",
+        "device_class": BinarySensorDeviceClass.GAS,
+    },
+    "rqbj": {
+        "name": "Fuite de gaz",
+        "device_class": BinarySensorDeviceClass.GAS,
+    },
+    "co_state": {
+        "name": "Monoxyde de carbone (CO)",
+        "device_class": BinarySensorDeviceClass.CO,
+    },
+    "cobj": {
+        "name": "Monoxyde de carbone (CO)",
+        "device_class": BinarySensorDeviceClass.CO,
+    },
+    "smoke_sensor_status": {
+        "name": "Fumée / Incendie",
+        "device_class": BinarySensorDeviceClass.SMOKE,
+    },
+    "alarm_state": {
+        "name": "Alarme active",
+        "device_class": BinarySensorDeviceClass.SAFETY,
+    },
+    "tamper_alarm": {
+        "name": "Alerte sabotage",
+        "device_class": BinarySensorDeviceClass.TAMPER,
+    },
+    "human_motion_state": {
+        "name": "Présence radar",
+        "device_class": BinarySensorDeviceClass.OCCUPANCY,
+    },
+    # Smart Locks
+    "door_opened": {
+        "name": "Porte ouverte",
+        "device_class": BinarySensorDeviceClass.DOOR,
+    },
+    "lock_motor_state": {
+        "name": "Serrure déverrouillée",
+        "device_class": BinarySensorDeviceClass.LOCK,
+    },
+    # Irrigation & EV
+    "water_shortage": {
+        "name": "Manque d'eau",
+        "device_class": BinarySensorDeviceClass.PROBLEM,
+    },
+    "connection_state": {
+        "name": "Câble EV branché",
+        "device_class": BinarySensorDeviceClass.PLUG,
+    },
 }
 
 
@@ -76,16 +153,45 @@ async def async_setup_entry(
         # 1. Systematic Connectivity (Online / Offline) sensor for every device
         entities.append(TuyaOEMOnlineSensor(coordinator, dev_id, brand_name))
 
-        # 2. Dynamic sensors from DPs (Motion, Door, Smoke, Moisture)
+        # 2. Dynamic sensors from DPs (Motion, Door, Smoke, Moisture, Pet, Gas, CO, Radar, Lock)
         dps = dev_data.get("dps_status", {})
         dev_type = classify_device(dev_data)
+        schema_specs = (dev_data.get("caps") or {}).get("schema_specs") or {}
+        seen_codes: set[str] = set()
 
         for code, conf in BINARY_SENSOR_TYPES.items():
             if code in dps:
                 # Disambiguation: ignore '115' unless it's a camera
                 if code == "115" and dev_type != "camera":
                     continue
+                if conf.get("pet_ro_only"):
+                    if dev_type != "pet":
+                        continue
+                    spec = schema_specs.get(code)
+                    if not spec or spec.writable:
+                        continue
                 entities.append(TuyaOEMBinarySensor(coordinator, dev_id, code, conf, brand_name))
+                seen_codes.add(code)
+
+        # Dynamic fallback: expose any remaining read-only bool DP from schema_specs
+        for code, spec in schema_specs.items():
+            if spec.writable or spec.dp_type != "bool":
+                continue
+            dp_key = spec.dp_id if spec.dp_id in dps else spec.code
+            if dp_key not in dps or dp_key in seen_codes or spec.code in seen_codes or spec.dp_id in seen_codes:
+                continue
+            entities.append(
+                TuyaOEMBinarySensor(
+                    coordinator,
+                    dev_id,
+                    dp_key,
+                    {"name": spec.name, "device_class": None},
+                    brand_name,
+                )
+            )
+            seen_codes.add(dp_key)
+            seen_codes.add(spec.code)
+            seen_codes.add(spec.dp_id)
 
     async_add_entities(entities)
 

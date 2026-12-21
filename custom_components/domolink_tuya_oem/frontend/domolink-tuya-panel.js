@@ -1388,6 +1388,11 @@ class DomolinkTuyaPanel extends HTMLElement {
           <div class="pill ${this._selectedCategory === "security" ? "active" : ""}" data-cat="security">🛡️ Sécurité</div>
           <div class="pill ${this._selectedCategory === "climate" ? "active" : ""}" data-cat="climate">❄️ Climatisation</div>
           <div class="pill ${this._selectedCategory === "cover" ? "active" : ""}" data-cat="cover">🪟 Volets</div>
+          <div class="pill ${this._selectedCategory === "pet" ? "active" : ""}" data-cat="pet">🐱 Animalerie</div>
+          <div class="pill ${this._selectedCategory === "irrigation" ? "active" : ""}" data-cat="irrigation">💧 Arrosage</div>
+          <div class="pill ${this._selectedCategory === "lock" ? "active" : ""}" data-cat="lock">🔐 Serrures</div>
+          <div class="pill ${this._selectedCategory === "appliance" ? "active" : ""}" data-cat="appliance">🍳 Électroménager</div>
+          <div class="pill ${this._selectedCategory === "ev" ? "active" : ""}" data-cat="ev">🚗 Véhicules & EV</div>
 
           ${rooms.length > 0 ? `
             <select class="room-select" id="select-room-filter" title="Filtrer par pièce">
@@ -1436,6 +1441,11 @@ class DomolinkTuyaPanel extends HTMLElement {
       { key: "camera", icon: "📹", label: "Caméras" },
       { key: "sensor", icon: "🌡️", label: "Capteurs" },
       { key: "security", icon: "🛡️", label: "Sécurité" },
+      { key: "pet", icon: "🐱", label: "Animalerie & Litières" },
+      { key: "irrigation", icon: "💧", label: "Arrosage" },
+      { key: "lock", icon: "🔐", label: "Serrures" },
+      { key: "appliance", icon: "🍳", label: "Électroménager & TV" },
+      { key: "ev", icon: "🚗", label: "Véhicules & EV" },
       { key: "other", icon: "📱", label: "Autres appareils" },
     ];
     const knownKeys = new Set(catDefs.map((c) => c.key));
@@ -1909,6 +1919,11 @@ class DomolinkTuyaPanel extends HTMLElement {
       security: "🛡️",
       climate: "❄️",
       cover: "🪟",
+      pet: "🐱",
+      irrigation: "💧",
+      lock: "🔐",
+      appliance: "🍳",
+      ev: "🚗",
     };
     const typeIcon = fallbackIcons[dev.device_type] || "📱";
 
@@ -2232,6 +2247,114 @@ class DomolinkTuyaPanel extends HTMLElement {
     }
 
     // 4. SENSORS, SECURITY & UNIVERSAL PRODUCTION WIDGETS
+    // 3b. PET / SELF-CLEANING LITTER BOX CONTROLS (Amicura 65L / Cura / Tuya msp)
+    if (dev.device_type === "pet") {
+      const pc = dev.pet_caps || {};
+      const statusVal = pc.status_dp ? dps[pc.status_dp] : (dps["status"] ?? dps["24"]);
+      const rawWeight = pc.weight_dp ? dps[pc.weight_dp] : (dps["cat_weight"] ?? dps["6"]);
+      const weightKg = rawWeight !== undefined && rawWeight !== null
+        ? (Number(rawWeight) > 500 ? (Number(rawWeight) / 1000).toFixed(2) : (Number(rawWeight) > 50 ? (Number(rawWeight) / 100).toFixed(2) : Number(rawWeight).toFixed(2)))
+        : null;
+      const visits = pc.visits_dp ? dps[pc.visits_dp] : (dps["excretion_times_day"] ?? dps["7"]);
+      const duration = pc.duration_dp ? dps[pc.duration_dp] : (dps["excretion_time_day"] ?? dps["8"]);
+      const binFull = pc.bin_full_dp ? Boolean(dps[pc.bin_full_dp]) : Boolean(dps["trash_status"] || dps["bin_full"] || dps["litter_full"]);
+
+      const cleanDp = pc.clean_dp || (dps["manual_clean"] !== undefined ? "manual_clean" : (dps["clean"] !== undefined ? "clean" : "9"));
+      const emptyDp = pc.empty_dp || (dps["pour_sand"] !== undefined ? "pour_sand" : (dps["empty"] !== undefined ? "empty" : "101"));
+      const levelDp = pc.level_dp || (dps["smooth_sand"] !== undefined ? "smooth_sand" : (dps["level"] !== undefined ? "level" : "102"));
+      const autoCleanDp = pc.auto_clean_dp || (dps["auto_clean"] !== undefined ? "auto_clean" : (dps["4"] !== undefined ? "4" : null));
+      const deoDp = pc.deodorize_dp || (dps["deodorization"] !== undefined ? "deodorization" : (dps["deodorize"] !== undefined ? "deodorize" : (dps["17"] !== undefined ? "17" : null)));
+      const lockDp = pc.child_lock_dp || (dps["child_lock"] !== undefined ? "child_lock" : null);
+
+      return `
+        <div class="control-row" style="margin-bottom: 8px;">
+          <span class="control-label">Statut : <b>${this._escapeHtml(statusVal !== undefined ? String(statusVal) : "En veille")}</b></span>
+          ${binFull ? `<span style="color:#f85149;font-size:11px;font-weight:700;">⚠️ Bac plein</span>` : `<span style="color:#3fb950;font-size:11px;">✓ Bac OK</span>`}
+        </div>
+
+        <div class="metrics-grid" style="margin-bottom: 10px;">
+          ${weightKg !== null ? `<div class="metric-item"><span class="metric-val">${weightKg} kg</span><span class="metric-lbl">Poids chat</span></div>` : ""}
+          ${visits !== undefined && visits !== null ? `<div class="metric-item"><span class="metric-val">${visits}</span><span class="metric-lbl">Passages</span></div>` : ""}
+          ${duration !== undefined && duration !== null ? `<div class="metric-item"><span class="metric-val">${duration} s</span><span class="metric-lbl">Durée</span></div>` : ""}
+        </div>
+
+        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+          <button class="btn-action primary btn-pet-action" data-dev-id="${dev.id}" data-dp="${cleanDp}">🧹 Nettoyer</button>
+          <button class="btn-action btn-pet-action" data-dev-id="${dev.id}" data-dp="${emptyDp}">🗑️ Vider</button>
+          <button class="btn-action btn-pet-action" data-dev-id="${dev.id}" data-dp="${levelDp}">✨ Lisser</button>
+        </div>
+
+        ${autoCleanDp ? `
+          <div class="control-row">
+            <span class="control-label">Nettoyage automatique</span>
+            <label class="toggle-switch">
+              <input type="checkbox" class="ctrl-pet-toggle" data-dev-id="${dev.id}" data-dp="${autoCleanDp}" ${dps[autoCleanDp] ? "checked" : ""} />
+              <span class="slider-round"></span>
+            </label>
+          </div>
+        ` : ""}
+
+        ${deoDp ? `
+          <div class="control-row">
+            <span class="control-label">Désodorisation / UV</span>
+            <label class="toggle-switch">
+              <input type="checkbox" class="ctrl-pet-toggle" data-dev-id="${dev.id}" data-dp="${deoDp}" ${dps[deoDp] ? "checked" : ""} />
+              <span class="slider-round"></span>
+            </label>
+          </div>
+        ` : ""}
+
+        ${lockDp ? `
+          <div class="control-row">
+            <span class="control-label">Verrouillage enfant</span>
+            <label class="toggle-switch">
+              <input type="checkbox" class="ctrl-pet-toggle" data-dev-id="${dev.id}" data-dp="${lockDp}" ${dps[lockDp] ? "checked" : ""} />
+              <span class="slider-round"></span>
+            </label>
+          </div>
+        ` : ""}
+      `;
+    }
+
+    // 3c. IRRIGATION / APPLIANCE / EV CONTROLS
+    if (dev.device_type === "irrigation" || dev.device_type === "appliance" || dev.device_type === "ev") {
+      const switchDp = dps["switch"] !== undefined ? "switch" : (dps["switch_1"] !== undefined ? "switch_1" : (dps["charge_switch"] !== undefined ? "charge_switch" : (dps["1"] !== undefined ? "1" : null)));
+      const isOn = switchDp ? Boolean(dps[switchDp]) : false;
+      const label = dev.device_type === "irrigation" ? "Vanne d'arrosage" : (dev.device_type === "ev" ? "Charge EV" : "Alimentation");
+      const flow = dps["flow_rate"];
+      const waterTotal = dps["water_total"] ?? dps["total_water"];
+      const energyOnce = dps["energy_once"] !== undefined ? (Number(dps["energy_once"]) * 0.01).toFixed(2) : null;
+      const chargeCur = dps["charge_cur_set"];
+      const hoodLight = dps["hood_light"] !== undefined ? "hood_light" : (dps["light"] !== undefined ? "light" : null);
+
+      return `
+        ${switchDp ? `
+          <div class="control-row">
+            <span class="control-label">${label}</span>
+            <label class="toggle-switch">
+              <input type="checkbox" class="ctrl-pet-toggle" data-dev-id="${dev.id}" data-dp="${switchDp}" ${isOn ? "checked" : ""} />
+              <span class="slider-round"></span>
+            </label>
+          </div>
+        ` : ""}
+        ${hoodLight ? `
+          <div class="control-row">
+            <span class="control-label">Éclairage</span>
+            <label class="toggle-switch">
+              <input type="checkbox" class="ctrl-pet-toggle" data-dev-id="${dev.id}" data-dp="${hoodLight}" ${dps[hoodLight] ? "checked" : ""} />
+              <span class="slider-round"></span>
+            </label>
+          </div>
+        ` : ""}
+        <div class="metrics-grid">
+          ${flow !== undefined ? `<div class="metric-item"><span class="metric-val">${flow} L/m</span><span class="metric-lbl">Débit</span></div>` : ""}
+          ${waterTotal !== undefined ? `<div class="metric-item"><span class="metric-val">${waterTotal} L</span><span class="metric-lbl">Total eau</span></div>` : ""}
+          ${energyOnce !== null ? `<div class="metric-item"><span class="metric-val">${energyOnce} kWh</span><span class="metric-lbl">Session</span></div>` : ""}
+          ${chargeCur !== undefined ? `<div class="metric-item"><span class="metric-val">${chargeCur} A</span><span class="metric-lbl">Courant</span></div>` : ""}
+        </div>
+      `;
+    }
+
     const blocks = [];
 
     // Security / Detector status banners
@@ -2267,6 +2390,25 @@ class DomolinkTuyaPanel extends HTMLElement {
     }
     if (t.unlockDp) {
       blocks.push(`<button class="lock-unlock-btn ctrl-lock-unlock" data-dev-id="${dev.id}" data-dp="${this._escapeHtml(t.unlockDp)}">🔓 Déverrouiller à distance (confirmation)</button>`);
+    }
+
+    if (dps["ph"] !== undefined) {
+      const phVal = Number(dps["ph"]) > 20 ? (Number(dps["ph"]) / 100).toFixed(2) : Number(dps["ph"]).toFixed(2);
+      kpis.push(`<div class="sensor-kpi"><div class="kpi-top"><span>pH Eau</span><span>🧪</span></div><div class="kpi-value">${phVal}</div></div>`);
+    }
+    if (dps["orp"] !== undefined) {
+      kpis.push(`<div class="sensor-kpi"><div class="kpi-top"><span>ORP</span><span>⚡</span></div><div class="kpi-value">${dps["orp"]} mV</div></div>`);
+    }
+    if (dps["tds"] !== undefined) {
+      kpis.push(`<div class="sensor-kpi"><div class="kpi-top"><span>TDS</span><span>💧</span></div><div class="kpi-value">${dps["tds"]} ppm</div></div>`);
+    }
+    if (dps["co2_value"] !== undefined || dps["co2"] !== undefined) {
+      const co2v = dps["co2_value"] ?? dps["co2"];
+      kpis.push(`<div class="sensor-kpi"><div class="kpi-top"><span>CO2</span><span>🌬️</span></div><div class="kpi-value">${co2v} ppm</div></div>`);
+    }
+    if (dps["target_dis_closest"] !== undefined) {
+      const distV = Number(dps["target_dis_closest"]) > 20 ? (Number(dps["target_dis_closest"]) / 100).toFixed(2) : dps["target_dis_closest"];
+      kpis.push(`<div class="sensor-kpi"><div class="kpi-top"><span>Distance radar</span><span>📡</span></div><div class="kpi-value">${distV} m</div></div>`);
     }
 
     // Rich Hero KPI Grid (Temperature, Humidity, Battery, PM2.5, Filter)
@@ -2513,6 +2655,11 @@ class DomolinkTuyaPanel extends HTMLElement {
                       <option value="security" ${dev.device_type === "security" ? "selected" : ""}>Sécurité</option>
                       <option value="climate" ${dev.device_type === "climate" ? "selected" : ""}>Climatisation</option>
                       <option value="cover" ${dev.device_type === "cover" ? "selected" : ""}>Volet</option>
+                      <option value="pet" ${dev.device_type === "pet" ? "selected" : ""}>Animalerie / Litière</option>
+                      <option value="irrigation" ${dev.device_type === "irrigation" ? "selected" : ""}>Arrosage</option>
+                      <option value="lock" ${dev.device_type === "lock" ? "selected" : ""}>Serrure</option>
+                      <option value="appliance" ${dev.device_type === "appliance" ? "selected" : ""}>Électroménager / TV</option>
+                      <option value="ev" ${dev.device_type === "ev" ? "selected" : ""}>Véhicule / Borne EV</option>
                     </select>
                   </td>
                   <td>
@@ -2776,6 +2923,19 @@ class DomolinkTuyaPanel extends HTMLElement {
     root.querySelectorAll(".ctrl-cam-motion").forEach((chk) => {
       chk.onchange = () => {
         this._sendRawDp(chk.dataset.devId, "134", chk.checked);
+      };
+    });
+
+    // Pet / Litter Box & Universal Actions & Toggles
+    root.querySelectorAll(".btn-pet-action").forEach((btn) => {
+      btn.onclick = () => {
+        this._sendRawDp(btn.dataset.devId, btn.dataset.dp, true);
+      };
+    });
+
+    root.querySelectorAll(".ctrl-pet-toggle").forEach((chk) => {
+      chk.onchange = () => {
+        this._sendRawDp(chk.dataset.devId, chk.dataset.dp, chk.checked);
       };
     });
 

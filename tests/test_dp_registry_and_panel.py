@@ -83,7 +83,7 @@ def test_manifest_structure_and_version():
 
     assert manifest["domain"] == "domolink_tuya_oem"
     assert manifest["name"] == "DomoLink Tuya OEM Multi-Brand"
-    assert manifest["version"].startswith("3.1.")
+    assert manifest["version"].startswith("3.2.")
     assert "@SocrateMobile" in manifest["codeowners"]
     assert "tuya-mobile>=1.2.0" in manifest["requirements"]
     assert any("tinytuya" in req for req in manifest["requirements"])
@@ -520,7 +520,7 @@ def test_platforms_include_number_and_select():
     const_spec.loader.exec_module(const)
     assert "number" in const.PLATFORMS
     assert "select" in const.PLATFORMS
-    assert const.VERSION == "3.1.0"
+    assert const.VERSION == "3.2.0"
 
 
 def test_tinytuya_local_device_integration():
@@ -618,6 +618,107 @@ def test_lan_resolver_has_status_and_info_methods():
         code = f.read()
     assert "def get_device_lan_info(" in code
     assert "def get_device_lan_status(" in code
+
+
+def test_amicura_litter_box_classification_and_caps():
+    """Verify Amicura 65L / Tuya msp smart cat litter box classification and DP parsing."""
+    msp_dev = {
+        "id": "litter_001",
+        "category": "msp",
+        "name": "Amicura Cura 65L",
+        "dps_status": {
+            "auto_clean": True,
+            "delay_clean_time": 5,
+            "cat_weight": 4350,
+            "excretion_times_day": 3,
+            "excretion_time_day": 42,
+            "manual_clean": False,
+            "pour_sand": False,
+            "smooth_sand": False,
+            "deodorization": True,
+            "child_lock": False,
+            "trash_status": False,
+            "status": "standby",
+            "fault": 0,
+        },
+    }
+    assert classify_device(msp_dev) == "pet"
+    caps = parse_device_capabilities(msp_dev)
+    assert caps["device_type"] == "pet"
+    assert caps["pet_caps"]["clean_dp"] == "manual_clean"
+    assert caps["pet_caps"]["auto_clean_dp"] == "auto_clean"
+    assert caps["pet_caps"]["empty_dp"] == "pour_sand"
+    assert caps["pet_caps"]["level_dp"] == "smooth_sand"
+    assert caps["pet_caps"]["weight_dp"] == "cat_weight"
+    assert caps["pet_caps"]["bin_full_dp"] == "trash_status"
+    assert caps["parsed_dps"]["cat_weight"].unit == "kg"
+    assert caps["parsed_dps"]["cat_weight"].scale == 0.001
+
+    lan_dev = {
+        "id": "litter_002",
+        "name": "Litière Amicura 65L",
+        "dps_status": {
+            "4": True,
+            "5": 10,
+            "6": 3800,
+            "7": 2,
+            "8": 30,
+            "9": False,
+            "16": True,
+            "17": True,
+            "24": "standby",
+            "101": False,
+            "102": False,
+        },
+    }
+    assert classify_device(lan_dev) == "pet"
+    lan_caps = parse_device_capabilities(lan_dev)
+    assert lan_caps["pet_caps"]["clean_dp"] == "9"
+    assert lan_caps["pet_caps"]["empty_dp"] == "101"
+    assert lan_caps["pet_caps"]["level_dp"] == "102"
+
+
+def test_universal_tuya_categories_classification():
+    """Verify classification & DP parsing for pool, irrigation, lock, radar, air quality, appliance, and EV."""
+    pool_dev = {
+        "id": "pool_001",
+        "category": "szj",
+        "name": "Sonde Piscine Solaire",
+        "dps_status": {"ph": 725, "orp": 680, "tds": 420, "cl": 12, "water_temp": 265},
+    }
+    assert classify_device(pool_dev) == "sensor"
+    assert parse_device_capabilities(pool_dev)["parsed_dps"]["ph"].scale == 0.01
+
+    irr_dev = {"id": "irr_001", "category": "sfkzq", "name": "Arrosage Jardin", "dps_status": {"switch": True, "water_total": 120}}
+    assert classify_device(irr_dev) == "irrigation"
+
+    lock_dev = {"id": "lock_001", "category": "ms", "name": "Serrure Entrée", "dps_status": {"residual_electricity": 85, "lock_motor_state": False}}
+    assert classify_device(lock_dev) == "security"
+
+    radar_dev = {"id": "rad_001", "category": "hps", "name": "Radar Présence", "dps_status": {"presence_state": "presence", "target_dis_closest": 150}}
+    assert classify_device(radar_dev) == "security"
+    assert parse_device_capabilities(radar_dev)["parsed_dps"]["target_dis_closest"].unit == "m"
+
+    air_dev = {"id": "air_001", "category": "co2bj", "name": "Capteur Air Salon", "dps_status": {"co2_value": 650, "pm25_value": 12}}
+    assert classify_device(air_dev) == "sensor"
+
+    hood_dev = {"id": "app_001", "category": "yyj", "name": "Hotte Cuisine", "dps_status": {"switch": True, "hood_light": True}}
+    assert classify_device(hood_dev) == "appliance"
+
+    ev_dev = {"id": "ev_001", "category": "cdz", "name": "Borne Voiture", "dps_status": {"charge_switch": True, "energy_once": 1450}}
+    assert classify_device(ev_dev) == "ev"
+
+
+def test_panel_contains_universal_categories():
+    """Verify domolink-tuya-panel.js includes pet, irrigation, lock, appliance, and ev filters and options."""
+    panel_js = os.path.join(COMPONENT_DIR, "frontend", "domolink-tuya-panel.js")
+    with open(panel_js, "r", encoding="utf-8") as f:
+        code = f.read()
+    for cat in ("pet", "irrigation", "lock", "appliance", "ev"):
+        assert f'data-cat="{cat}"' in code
+        assert f'value="{cat}"' in code
+    assert "btn-pet-action" in code
+    assert "ctrl-pet-toggle" in code
 
 
 

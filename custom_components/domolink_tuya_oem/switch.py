@@ -55,6 +55,54 @@ CAMERA_SWITCH_DPS = {
     "siren_switch": {"name": "Sirène", "icon": "mdi:alarm-bell"},
 }
 
+# Pet / Self-cleaning Cat Litter Box toggle switches (Amicura 65L / Cura / Tuya msp)
+PET_SWITCH_DPS = {
+    "auto_clean": {"name": "Nettoyage automatique", "icon": "mdi:autorenew"},
+    "4": {"name": "Nettoyage automatique", "icon": "mdi:autorenew"},
+    "manual_clean": {"name": "Nettoyage manuel", "icon": "mdi:broom"},
+    "clean": {"name": "Nettoyage manuel", "icon": "mdi:broom"},
+    "9": {"name": "Nettoyage manuel", "icon": "mdi:broom"},
+    "pour_sand": {"name": "Vidange complète", "icon": "mdi:delete-empty"},
+    "empty": {"name": "Vidange complète", "icon": "mdi:delete-empty"},
+    "empty_cat_litter": {"name": "Vidange complète", "icon": "mdi:delete-empty"},
+    "101": {"name": "Vidange complète", "icon": "mdi:delete-empty"},
+    "smooth_sand": {"name": "Lissage litière", "icon": "mdi:waves"},
+    "level": {"name": "Lissage litière", "icon": "mdi:waves"},
+    "102": {"name": "Lissage litière", "icon": "mdi:waves"},
+    "deodorization": {"name": "Désodorisation / UV", "icon": "mdi:air-purifier"},
+    "deodorize": {"name": "Désodorisation / UV", "icon": "mdi:air-purifier"},
+    "uv": {"name": "Désodorisation / UV", "icon": "mdi:air-purifier"},
+    "17": {"name": "Désodorisation / UV", "icon": "mdi:air-purifier"},
+    "1": {"name": "Désodorisation / UV", "icon": "mdi:air-purifier"},
+    "child_lock": {"name": "Verrouillage enfant", "icon": "mdi:lock"},
+    "103": {"name": "Verrouillage enfant", "icon": "mdi:lock"},
+    "light": {"name": "Veilleuse", "icon": "mdi:lightbulb-outline"},
+    "16": {"name": "Veilleuse", "icon": "mdi:lightbulb-outline"},
+    "sleep": {"name": "Mode nuit", "icon": "mdi:weather-night"},
+    "quiet_mode": {"name": "Mode nuit", "icon": "mdi:weather-night"},
+    "do_not_disturb": {"name": "Mode nuit", "icon": "mdi:weather-night"},
+    "kitten_mode": {"name": "Mode chaton", "icon": "mdi:cat"},
+}
+
+UNIVERSAL_DEVICE_SWITCH_DPS = {
+    "switch": {"name": "Alimentation", "icon": "mdi:power"},
+    "1": {"name": "Alimentation", "icon": "mdi:power"},
+    "switch_1": {"name": "Vanne / Canal 1", "icon": "mdi:water-pump"},
+    "power": {"name": "Alimentation", "icon": "mdi:power"},
+    "hood_light": {"name": "Éclairage hotte", "icon": "mdi:lightbulb"},
+    "light": {"name": "Éclairage", "icon": "mdi:lightbulb-outline"},
+    "ionizer": {"name": "Ioniseur", "icon": "mdi:air-purifier"},
+    "anion": {"name": "Ioniseur", "icon": "mdi:air-purifier"},
+    "uv": {"name": "Stérilisation UV", "icon": "mdi:sun-wireless"},
+    "child_lock": {"name": "Verrouillage enfant", "icon": "mdi:lock"},
+    "weather_delay": {"name": "Report météo", "icon": "mdi:weather-rainy"},
+    "charge_switch": {"name": "Charge EV", "icon": "mdi:ev-station"},
+    "rfid_switch": {"name": "Badge RFID", "icon": "mdi:card-account-details"},
+    "auto_lock": {"name": "Verrouillage auto", "icon": "mdi:lock-clock"},
+    "mute": {"name": "Mode silencieux", "icon": "mdi:volume-off"},
+    "sleep": {"name": "Mode nuit", "icon": "mdi:weather-night"},
+}
+
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
@@ -87,6 +135,84 @@ async def async_setup_entry(
                             custom_icon=conf["icon"],
                         )
                     )
+            continue
+
+        # 2b. Pet / Cat Litter Box toggle switches
+        if dev_type == "pet":
+            schema_specs = (dev_data.get("caps") or {}).get("schema_specs") or {}
+            seen_pet_dps: set[str] = set()
+            for pet_dp, conf in PET_SWITCH_DPS.items():
+                if pet_dp in dps and isinstance(dps.get(pet_dp), bool):
+                    spec = schema_specs.get(pet_dp)
+                    if spec and not spec.writable:
+                        continue
+                    c_name = dp_names.get(pet_dp) or conf["name"]
+                    entities.append(
+                        TuyaOEMSwitch(
+                            coordinator,
+                            dev_id,
+                            pet_dp,
+                            brand_name,
+                            custom_name=c_name,
+                            custom_icon=conf["icon"],
+                            device_class=SwitchDeviceClass.SWITCH,
+                        )
+                    )
+                    seen_pet_dps.add(pet_dp)
+            for spec_id, spec in schema_specs.items():
+                if getattr(spec, "dp_type", None) == "bool" and getattr(spec, "writable", False):
+                    dp_key = str(getattr(spec, "dp_id", spec_id))
+                    if dp_key not in seen_pet_dps and getattr(spec, "code", "") not in seen_pet_dps and dp_key in dps:
+                        entities.append(
+                            TuyaOEMSwitch(
+                                coordinator,
+                                dev_id,
+                                dp_key,
+                                brand_name,
+                                custom_name=dp_names.get(dp_key) or getattr(spec, "name", dp_key),
+                                device_class=SwitchDeviceClass.SWITCH,
+                            )
+                        )
+                        seen_pet_dps.add(dp_key)
+            continue
+
+        # 2c. Universal devices (irrigation, lock, appliance, ev, security, climate)
+        if dev_type in ("irrigation", "lock", "appliance", "ev", "security", "climate"):
+            schema_specs = (dev_data.get("caps") or {}).get("schema_specs") or {}
+            seen_dps: set[str] = set()
+            for dp_code, conf in UNIVERSAL_DEVICE_SWITCH_DPS.items():
+                if dp_code in dps and isinstance(dps.get(dp_code), bool):
+                    spec = schema_specs.get(dp_code)
+                    if spec and not spec.writable:
+                        continue
+                    c_name = dp_names.get(dp_code) or conf["name"]
+                    entities.append(
+                        TuyaOEMSwitch(
+                            coordinator,
+                            dev_id,
+                            dp_code,
+                            brand_name,
+                            custom_name=c_name,
+                            custom_icon=conf["icon"],
+                            device_class=SwitchDeviceClass.SWITCH,
+                        )
+                    )
+                    seen_dps.add(dp_code)
+            for spec_id, spec in schema_specs.items():
+                if getattr(spec, "dp_type", None) == "bool" and getattr(spec, "writable", False):
+                    dp_key = str(getattr(spec, "dp_id", spec_id))
+                    if dp_key not in seen_dps and getattr(spec, "code", "") not in seen_dps and dp_key in dps:
+                        entities.append(
+                            TuyaOEMSwitch(
+                                coordinator,
+                                dev_id,
+                                dp_key,
+                                brand_name,
+                                custom_name=dp_names.get(dp_key) or getattr(spec, "name", dp_key),
+                                device_class=SwitchDeviceClass.SWITCH,
+                            )
+                        )
+                        seen_dps.add(dp_key)
             continue
 
         # 3. Standard switches & sockets
@@ -186,6 +312,7 @@ class TuyaOEMSwitch(CoordinatorEntity[TuyaOEMDataCoordinator], SwitchEntity):
         brand_name: str,
         custom_name: str | None = None,
         custom_icon: str | None = None,
+        device_class: SwitchDeviceClass | None = None,
     ) -> None:
         """Initialize switch."""
         super().__init__(coordinator)
@@ -208,7 +335,10 @@ class TuyaOEMSwitch(CoordinatorEntity[TuyaOEMDataCoordinator], SwitchEntity):
             self._attr_name = f"{base_name} {suffix}"
 
         self._attr_unique_id = f"{device_id}_{dp_code}"
-        self._attr_device_class = SwitchDeviceClass.OUTLET if "switch" in self.dp_code or self.dp_code.isdigit() else SwitchDeviceClass.SWITCH
+        if device_class is not None:
+            self._attr_device_class = device_class
+        else:
+            self._attr_device_class = SwitchDeviceClass.OUTLET if "switch" in self.dp_code or self.dp_code.isdigit() else SwitchDeviceClass.SWITCH
         if self._custom_icon:
             self._attr_icon = self._custom_icon
 
