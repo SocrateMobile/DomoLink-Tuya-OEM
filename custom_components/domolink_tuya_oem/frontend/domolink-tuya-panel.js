@@ -1569,6 +1569,11 @@ class DomolinkTuyaPanel extends HTMLElement {
       motion: null,
       lockUnlocked: null,
       unlockDp: null,
+      manualLockDp: null,
+      autoLockDp: null,
+      autoLockVal: null,
+      alarmSwitchDp: null,
+      alarmSwitchVal: null,
       coverPos: null,
       coverControlDp: null,
       coverPosDp: null,
@@ -1674,10 +1679,32 @@ class DomolinkTuyaPanel extends HTMLElement {
         const n = Number(val);
         if (!Number.isNaN(n)) out.coverPos = Math.max(0, Math.min(100, Math.round(n)));
         if (p.writable) out.coverPosDp = dpId;
-      } else if (code === "lock_motor_state" || code === "closed_opened") {
+      } else if (code === "lock_motor_state") {
         out.lockUnlocked = Boolean(val);
         if (p.writable && p.type === "bool" && !out.unlockDp) {
           out.unlockDp = dpId;
+        }
+      } else if (code === "closed_opened") {
+        if (typeof val === "string") {
+          const vl = val.toLowerCase();
+          if (vl === "open" || vl === "opened") out.doorOpen = true;
+          else if (vl === "closed" || vl === "close") out.doorOpen = false;
+        } else if (typeof val === "boolean") {
+          out.doorOpen = val;
+        }
+      } else if (code === "manual_lock") {
+        if (p.type === "bool" && p.writable) {
+          out.manualLockDp = dpId;
+        }
+      } else if (code === "automatic_lock") {
+        if (p.type === "bool" && p.writable) {
+          out.autoLockDp = dpId;
+          out.autoLockVal = Boolean(val);
+        }
+      } else if (code === "alarm_switch") {
+        if (p.type === "bool" && p.writable) {
+          out.alarmSwitchDp = dpId;
+          out.alarmSwitchVal = Boolean(val);
         }
       } else if (code === "unlock_app" || code === "remote_no_dp_key" || code === "unlock_ble") {
         if (p.type === "bool" && p.writable) {
@@ -2386,7 +2413,7 @@ class DomolinkTuyaPanel extends HTMLElement {
       );
     }
 
-    // Smart Lock status + safe confirmation unlock
+    // Smart Lock status + safe confirmation lock/unlock & toggles (Konyks jtmspro / Tuya ms)
     if (t.lockUnlocked !== null) {
       blocks.push(
         t.lockUnlocked
@@ -2394,10 +2421,41 @@ class DomolinkTuyaPanel extends HTMLElement {
           : `<div class="status-banner ok"><span>🔒 Serrure verrouillée</span><span>SÉCURISÉE</span></div>`
       );
     }
-    if (t.unlockDp) {
+    if (t.manualLockDp) {
+      blocks.push(`
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="lock-unlock-btn ctrl-lock-action" style="flex:1;" data-dev-id="${dev.id}" data-dp="${this._escapeHtml(t.manualLockDp)}" data-val="false" data-label="déverrouiller">🔓 Déverrouiller</button>
+          <button class="btn-action ctrl-lock-action" style="flex:1;" data-dev-id="${dev.id}" data-dp="${this._escapeHtml(t.manualLockDp)}" data-val="true" data-label="verrouiller">🔒 Verrouiller</button>
+        </div>
+      `);
+    } else if (t.unlockDp) {
       blocks.push(`<button class="lock-unlock-btn ctrl-lock-unlock" data-dev-id="${dev.id}" data-dp="${this._escapeHtml(t.unlockDp)}">🔓 Déverrouiller à distance (confirmation)</button>`);
     }
+    if (t.autoLockDp) {
+      blocks.push(`
+        <div class="control-row">
+          <span class="control-label">Verrouillage automatique</span>
+          <label class="toggle-switch">
+            <input type="checkbox" class="ctrl-pet-toggle" data-dev-id="${dev.id}" data-dp="${this._escapeHtml(t.autoLockDp)}" ${t.autoLockVal ? "checked" : ""} />
+            <span class="slider-round"></span>
+          </label>
+        </div>
+      `);
+    }
+    if (t.alarmSwitchDp) {
+      blocks.push(`
+        <div class="control-row">
+          <span class="control-label">Alarme serrure</span>
+          <label class="toggle-switch">
+            <input type="checkbox" class="ctrl-pet-toggle" data-dev-id="${dev.id}" data-dp="${this._escapeHtml(t.alarmSwitchDp)}" ${t.alarmSwitchVal ? "checked" : ""} />
+            <span class="slider-round"></span>
+          </label>
+        </div>
+      `);
+    }
 
+    // Rich Hero KPI Grid (Temperature, Humidity, Battery, PM2.5, Filter, Pool/Air/Radar)
+    const kpis = [];
     if (dps["ph"] !== undefined) {
       const phVal = Number(dps["ph"]) > 20 ? (Number(dps["ph"]) / 100).toFixed(2) : Number(dps["ph"]).toFixed(2);
       kpis.push(`<div class="sensor-kpi"><div class="kpi-top"><span>pH Eau</span><span>🧪</span></div><div class="kpi-value">${phVal}</div></div>`);
@@ -2416,9 +2474,6 @@ class DomolinkTuyaPanel extends HTMLElement {
       const distV = Number(dps["target_dis_closest"]) > 20 ? (Number(dps["target_dis_closest"]) / 100).toFixed(2) : dps["target_dis_closest"];
       kpis.push(`<div class="sensor-kpi"><div class="kpi-top"><span>Distance radar</span><span>📡</span></div><div class="kpi-value">${distV} m</div></div>`);
     }
-
-    // Rich Hero KPI Grid (Temperature, Humidity, Battery, PM2.5, Filter)
-    const kpis = [];
     if (t.temp !== null) {
       const tempCls = t.temp < 17 ? "kpi-temp-cold" : (t.temp <= 23 ? "kpi-temp-comfort" : (t.temp <= 27 ? "kpi-temp-warm" : "kpi-temp-hot"));
       const tempEmoji = t.temp < 17 ? "❄️" : (t.temp <= 23 ? "🌡️" : (t.temp <= 27 ? "☀️" : "🔥"));
@@ -2986,11 +3041,20 @@ class DomolinkTuyaPanel extends HTMLElement {
       };
     });
 
-    // Safe Smart Lock remote unlock with confirmation
+    // Safe Smart Lock remote unlock / lock with confirmation
     root.querySelectorAll(".ctrl-lock-unlock").forEach((btn) => {
       btn.onclick = () => {
         if (window.confirm("Confirmer le déverrouillage à distance de cette serrure ?")) {
           this._sendRawDp(btn.dataset.devId, btn.dataset.dp, true);
+        }
+      };
+    });
+    root.querySelectorAll(".ctrl-lock-action").forEach((btn) => {
+      btn.onclick = () => {
+        const actionLabel = btn.dataset.label || "actionner";
+        const nextVal = btn.dataset.val === "true";
+        if (window.confirm(`Confirmer : ${actionLabel} cette serrure à distance ?`)) {
+          this._sendRawDp(btn.dataset.devId, btn.dataset.dp, nextVal);
         }
       };
     });

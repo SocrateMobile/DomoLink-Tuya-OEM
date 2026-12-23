@@ -520,7 +520,14 @@ def test_platforms_include_number_and_select():
     const_spec.loader.exec_module(const)
     assert "number" in const.PLATFORMS
     assert "select" in const.PLATFORMS
-    assert const.VERSION == "3.2.1"
+    assert const.VERSION == "3.2.2"
+
+
+def test_konyks_keypad_msp_classified_as_security_not_pet() -> None:
+    """Konyks smart lock keypad using Tuya category 'msp' is classified as security, not pet."""
+    assert dp_registry.classify_device({"name": "Clavier Porte", "category": "msp", "dps": {}}) == "security"
+    assert dp_registry.classify_device({"name": "Litière Chat", "category": "msp", "dps": {}}) == "pet"
+
 
 
 def test_tinytuya_local_device_integration():

@@ -176,6 +176,13 @@ def classify_device(dev_data: dict[str, Any], user_override: str | None = None) 
         return "light"
     if cat in CAMERA_CATEGORIES:
         return "camera"
+    # Tuya "msp" is shared by smart lock keypads/accessories AND some pet litter boxes:
+    # security keywords (clavier, keypad, serrure, porte...) always win over pet.
+    if cat == "msp" and (
+        any(k in name for k in SECURITY_KEYWORDS)
+        or any(k in prod_name for k in SECURITY_KEYWORDS)
+    ):
+        return "security"
     if cat in PET_CATEGORIES:
         return "pet"
     if cat in IRRIGATION_CATEGORIES:
