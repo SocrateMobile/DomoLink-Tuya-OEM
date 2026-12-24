@@ -421,18 +421,43 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
 
         return {}
 
+    def async_schedule_delayed_refresh(self, delay_s: float = 3.5) -> None:
+        """Schedule a follow-up cloud/LAN refresh (e.g. for BLE bridge locks like G30)."""
+        if not self.hass or not hasattr(self.hass, "async_create_task"):
+            return
+
+        async def _delayed() -> None:
+            await asyncio.sleep(delay_s)
+            await self.async_request_refresh()
+
+        self.hass.async_create_task(_delayed())
+
     def _apply_optimistic_dps(self, device_id: str, commands: list[dict[str, Any]]) -> None:
         """Immediately sync dps_status AND parsed_dps (caps) after a successful command."""
         if not self.data or device_id not in self.data:
             return
         dev = self.data[device_id]
         dps = dev.setdefault("dps_status", {})
+        parsed = (dev.get("caps") or {}).get("parsed_dps") or {}
+        is_lock_cmd = False
         for cmd in commands:
-            dps[str(cmd["code"])] = cmd["value"]
+            c_key = str(cmd["code"])
+            dps[c_key] = cmd["value"]
             if isinstance(dev.get("dps"), dict):
-                dev["dps"][str(cmd["code"])] = cmd["value"]
+                dev["dps"][c_key] = cmd["value"]
+            p_code = str((parsed.get(c_key) or {}).get("code") or c_key).lower()
+            if p_code == "manual_lock" and cmd["value"] is True:
+                is_lock_cmd = True
+                # Optimistically reflect locked motor state until BLE bridge confirms
+                for dp_id, info in parsed.items():
+                    if str(info.get("code") or dp_id).lower() == "lock_motor_state":
+                        dps[str(dp_id)] = False
+                        if isinstance(dev.get("dps"), dict):
+                            dev["dps"][str(dp_id)] = False
         dev["caps"] = parse_device_capabilities(dev, self.overrides)
         self.async_set_updated_data(self.data)
+        if is_lock_cmd:
+            self.async_schedule_delayed_refresh(3.5)
 
     async def async_send_command(self, device_id: str, commands: list[dict[str, Any]]) -> bool:
         """Send command (prioritizing ultra-fast Local LAN, fallback to Cloud)."""

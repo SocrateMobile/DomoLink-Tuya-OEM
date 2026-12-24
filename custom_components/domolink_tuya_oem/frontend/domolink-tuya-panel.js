@@ -2421,11 +2421,20 @@ class DomolinkTuyaPanel extends HTMLElement {
           : `<div class="status-banner ok"><span>🔒 Serrure verrouillée</span><span>SÉCURISÉE</span></div>`
       );
     }
-    if (t.manualLockDp) {
+    if (t.manualLockDp && t.unlockDp) {
       blocks.push(`
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button class="lock-unlock-btn ctrl-lock-action" style="flex:1;" data-dev-id="${dev.id}" data-dp="${this._escapeHtml(t.manualLockDp)}" data-val="false" data-label="déverrouiller">🔓 Déverrouiller</button>
+          <button class="lock-unlock-btn ctrl-lock-unlock" style="flex:1;" data-dev-id="${dev.id}" data-dp="${this._escapeHtml(t.unlockDp)}">🔓 Déverrouiller</button>
           <button class="btn-action ctrl-lock-action" style="flex:1;" data-dev-id="${dev.id}" data-dp="${this._escapeHtml(t.manualLockDp)}" data-val="true" data-label="verrouiller">🔒 Verrouiller</button>
+        </div>
+      `);
+    } else if (t.manualLockDp) {
+      blocks.push(`
+        <div style="display:flex; flex-direction:column; gap:6px;">
+          <button class="btn-action ctrl-lock-action" style="width:100%;" data-dev-id="${dev.id}" data-dp="${this._escapeHtml(t.manualLockDp)}" data-val="true" data-label="verrouiller">🔒 Verrouiller la serrure</button>
+          <div style="font-size:11px; color:var(--text-secondary,#8b949e); text-align:center;">
+            🔐 Déverrouillage distant protégé par clé dynamique Tuya (utiliser l'app Konyks)
+          </div>
         </div>
       `);
     } else if (t.unlockDp) {
@@ -3055,6 +3064,7 @@ class DomolinkTuyaPanel extends HTMLElement {
         const nextVal = btn.dataset.val === "true";
         if (window.confirm(`Confirmer : ${actionLabel} cette serrure à distance ?`)) {
           this._sendRawDp(btn.dataset.devId, btn.dataset.dp, nextVal);
+          setTimeout(() => this._fetchDashboard(true), 3500);
         }
       };
     });
