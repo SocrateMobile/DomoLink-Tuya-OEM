@@ -1275,7 +1275,7 @@ class DomolinkTuyaPanel extends HTMLElement {
         <div class="brand-container">
           <div class="brand-logo">⚡</div>
           <div class="brand-text">
-            <h1>DomoLink Tuya OEM <span style="font-size: 11px; font-weight: 600; color: #58a6ff; background: rgba(56,139,253,0.14); border: 1px solid rgba(56,139,253,0.35); border-radius: 999px; padding: 2px 8px; vertical-align: middle; margin-left: 6px;">v3.2.5</span></h1>
+            <h1>DomoLink Tuya OEM <span style="font-size: 11px; font-weight: 600; color: #58a6ff; background: rgba(56,139,253,0.14); border: 1px solid rgba(56,139,253,0.35); border-radius: 999px; padding: 2px 8px; vertical-align: middle; margin-left: 6px;">v3.2.6</span></h1>
             <p>Gestion intelligente, Décodage universel des DPs & Pilotage multi-marques</p>
           </div>
         </div>

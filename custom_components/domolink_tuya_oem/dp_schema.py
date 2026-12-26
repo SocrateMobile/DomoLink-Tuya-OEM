@@ -222,6 +222,22 @@ _FRENCH_DP_LABELS: dict[str, str] = {
     "quick_calibration_1": "Durée de course",
     "signal_quality": "Qualité signal",
     "smoke_sensor_state": "Détection fumée",
+    # Plugs / Switches / Breakers (cz, pc, kg, dlq)
+    "countdown": "Minuteur",
+    "countdown_2": "Minuteur 2",
+    "countdown_3": "Minuteur 3",
+    "countdown_4": "Minuteur 4",
+    "countdown_5": "Minuteur 5",
+    "countdown_6": "Minuteur 6",
+    "voltage_coe": "Coeff. tension (usine)",
+    "electric_coe": "Coeff. courant (usine)",
+    "power_coe": "Coeff. puissance (usine)",
+    "electricity_coe": "Coeff. énergie (usine)",
+    "test_bit": "Bit de test (usine)",
+    "light_mode": "Mode voyant LED",
+    "cycle_time": "Programmation cyclique",
+    "random_time": "Mode aléatoire",
+    "online_state": "État connexion",
 }
 
 # Tuya firmwares sometimes declare scale=1 on integer-only DPs (0..100 battery, 1..5 sd_status, 1..10 volume)

@@ -521,7 +521,7 @@ def test_platforms_include_number_and_select():
     assert "number" in const.PLATFORMS
     assert "select" in const.PLATFORMS
     assert "lock" in const.PLATFORMS
-    assert const.VERSION == "3.2.5"
+    assert const.VERSION == "3.2.6"
 
 
 def test_konyks_keypad_msp_classified_as_security_not_pet() -> None:
@@ -842,6 +842,22 @@ def test_real_camera_and_sensor_scale_and_labels():
     assert qt_caps["parsed_dps"]["101"].name == "État / Contrôle"
     assert qt_caps["parsed_dps"]["103"].value == 20
     assert qt_caps["parsed_dps"]["103"].unit == "%"
+
+    strip = {
+        "id": "bf6fe360ee2bd42d46pjub",
+        "category": "pc",
+        "name": "LSC Prise Multiple",
+        "dps_status": {"10": 0, "11": 0, "25": 2960},
+        "schema": [
+            {"id": 10, "code": "countdown_2", "name": "开关2倒计时", "mode": "rw", "type": "obj", "property": {"type": "value", "min": 0, "max": 86400, "step": 1, "unit": "s"}},
+            {"id": 11, "code": "countdown_3", "name": "开关3倒计时", "mode": "rw", "type": "obj", "property": {"type": "value", "min": 0, "max": 86400, "step": 1, "unit": "s"}},
+            {"id": 25, "code": "electricity_coe", "name": "电量校准系数", "mode": "ro", "type": "obj", "property": {"type": "value", "min": 0, "max": 1000000, "step": 1}},
+        ],
+    }
+    strip_caps = parse_device_capabilities(strip)
+    assert strip_caps["parsed_dps"]["10"].name == "Minuteur 2"
+    assert strip_caps["parsed_dps"]["11"].name == "Minuteur 3"
+    assert strip_caps["parsed_dps"]["25"].name == "Coeff. énergie (usine)"
 
 
 
