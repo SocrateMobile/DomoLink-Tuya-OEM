@@ -1275,7 +1275,7 @@ class DomolinkTuyaPanel extends HTMLElement {
         <div class="brand-container">
           <div class="brand-logo">⚡</div>
           <div class="brand-text">
-            <h1>DomoLink Tuya OEM</h1>
+            <h1>DomoLink Tuya OEM <span style="font-size: 11px; font-weight: 600; color: #58a6ff; background: rgba(56,139,253,0.14); border: 1px solid rgba(56,139,253,0.35); border-radius: 999px; padding: 2px 8px; vertical-align: middle; margin-left: 6px;">v3.2.5</span></h1>
             <p>Gestion intelligente, Décodage universel des DPs & Pilotage multi-marques</p>
           </div>
         </div>
@@ -2222,31 +2222,86 @@ class DomolinkTuyaPanel extends HTMLElement {
 
     // 2. CAMERA CONTROLS
     if (dev.device_type === "camera") {
+      const cc = dev.camera_caps || {};
+      const hasPrivate = cc.private_dp || ("105" in dps) || ("basic_private" in dps);
+      const hasMotion = cc.motion_dp || ("134" in dps) || ("motion_switch" in dps);
+      const floodDp = cc.floodlight_dp || ("138" in dps ? "138" : ("floodlight_switch" in dps ? "floodlight_switch" : null));
+      const sirenDp = cc.siren_dp || ("159" in dps ? "159" : ("siren_switch" in dps ? "siren_switch" : null));
+      const recordDp = cc.record_dp || ("150" in dps ? "150" : ("record_switch" in dps ? "record_switch" : null));
+      const decibelDp = cc.decibel_dp || ("139" in dps ? "139" : ("decibel_switch" in dps ? "decibel_switch" : null));
+      const humanoidDp = cc.humanoid_dp || ("170" in dps ? "170" : ("humanoid_filter" in dps ? "humanoid_filter" : null));
+      const batteryDp = cc.battery_dp || ("145" in dps ? "145" : ("wireless_electricity" in dps ? "wireless_electricity" : null));
+      const sdStorageDp = cc.sd_storage_dp || ("109" in dps ? "109" : ("sd_storge" in dps ? "sd_storge" : null));
+      const sdStatusDp = cc.sd_status_dp || ("110" in dps ? "110" : ("sd_status" in dps ? "sd_status" : null));
+
       const isPrivate = Boolean(dps["105"] || dps["basic_private"]);
       const motionActive = Boolean(dps["134"] || dps["motion_switch"]);
       const targetEntity = dev.linked_camera_entity_id || dev.camera_entity_id;
       const previewSrc = targetEntity ? `/api/camera_proxy/${targetEntity}?t=${Date.now()}` : (dev.icon_url || "");
       const imgClass = targetEntity ? "camera-img" : "camera-img is-fallback-icon";
 
+      const batVal = batteryDp !== null ? dps[batteryDp] : null;
+      let sdLabel = "";
+      if (sdStatusDp && dps[sdStatusDp] !== undefined) {
+        const st = Number(dps[sdStatusDp]);
+        const sdMap = { 1: "OK", 2: "Erreur", 3: "Pleine", 4: "Formatage", 5: "Absente" };
+        sdLabel = sdMap[st] || String(st);
+      }
+      if (sdStorageDp && typeof dps[sdStorageDp] === "string" && dps[sdStorageDp].includes("|")) {
+        const parts = dps[sdStorageDp].split("|").map(Number);
+        if (parts[0] > 0) {
+          const totalGb = (parts[0] / 1024).toFixed(1);
+          const freeGb = ((parts[2] || 0) / 1024).toFixed(1);
+          sdLabel = `${sdLabel || "OK"} · ${freeGb}/${totalGb} Go libres`;
+        }
+      }
+
+      const extraToggles = [
+        floodDp ? { dp: floodDp, label: "💡 Projecteur", checked: Boolean(dps[floodDp]) } : null,
+        sirenDp ? { dp: sirenDp, label: "🚨 Sirène", checked: Boolean(dps[sirenDp]) } : null,
+        recordDp ? { dp: recordDp, label: "⏺️ Enregistrement SD", checked: Boolean(dps[recordDp]) } : null,
+        decibelDp ? { dp: decibelDp, label: "🔊 Détection sonore", checked: Boolean(dps[decibelDp]) } : null,
+        humanoidDp ? { dp: humanoidDp, label: "🚶 Filtre humain", checked: Boolean(dps[humanoidDp]) } : null,
+      ].filter(Boolean);
+
       return `
         <div class="camera-preview-box">
           <img src="${this._escapeHtml(previewSrc)}" class="${imgClass}" alt="${this._escapeHtml(dev.name)}" data-fallback-src="${this._escapeHtml(dev.icon_url || "")}" />
           <button class="live-stream-btn" data-live-cam="${this._escapeHtml(dev.id)}">▶ FLUX DIRECT</button>
         </div>
-        <div class="control-row">
-          <span class="control-label">Mode privé (veille)</span>
-          <label class="toggle-switch">
-            <input type="checkbox" class="ctrl-cam-private" data-dev-id="${dev.id}" ${isPrivate ? "checked" : ""} />
-            <span class="slider-round"></span>
-          </label>
-        </div>
-        <div class="control-row">
-          <span class="control-label">Alerte Mouvement</span>
-          <label class="toggle-switch">
-            <input type="checkbox" class="ctrl-cam-motion" data-dev-id="${dev.id}" ${motionActive ? "checked" : ""} />
-            <span class="slider-round"></span>
-          </label>
-        </div>
+        ${(batVal !== null && batVal !== undefined) || sdLabel ? `
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px; font-size:11px; color:#8b949e;">
+            ${batVal !== null && batVal !== undefined ? `<span>🔋 Batterie : <b style="color:#f0f6fc;">${this._escapeHtml(String(batVal))}%</b></span>` : ""}
+            ${sdLabel ? `<span>💾 Carte SD : <b style="color:#f0f6fc;">${this._escapeHtml(sdLabel)}</b></span>` : ""}
+          </div>
+        ` : ""}
+        ${hasPrivate ? `
+          <div class="control-row">
+            <span class="control-label">Mode privé (veille)</span>
+            <label class="toggle-switch">
+              <input type="checkbox" class="ctrl-cam-private" data-dev-id="${dev.id}" ${isPrivate ? "checked" : ""} />
+              <span class="slider-round"></span>
+            </label>
+          </div>
+        ` : ""}
+        ${hasMotion ? `
+          <div class="control-row">
+            <span class="control-label">Alerte Mouvement</span>
+            <label class="toggle-switch">
+              <input type="checkbox" class="ctrl-cam-motion" data-dev-id="${dev.id}" ${motionActive ? "checked" : ""} />
+              <span class="slider-round"></span>
+            </label>
+          </div>
+        ` : ""}
+        ${extraToggles.map((t) => `
+          <div class="control-row">
+            <span class="control-label">${t.label}</span>
+            <label class="toggle-switch">
+              <input type="checkbox" class="ctrl-dp-bool" data-dev-id="${dev.id}" data-dp="${this._escapeHtml(t.dp)}" ${t.checked ? "checked" : ""} />
+              <span class="slider-round"></span>
+            </label>
+          </div>
+        `).join("")}
       `;
     }
 

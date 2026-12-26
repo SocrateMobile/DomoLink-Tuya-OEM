@@ -521,7 +521,7 @@ def test_platforms_include_number_and_select():
     assert "number" in const.PLATFORMS
     assert "select" in const.PLATFORMS
     assert "lock" in const.PLATFORMS
-    assert const.VERSION == "3.2.4"
+    assert const.VERSION == "3.2.5"
 
 
 def test_konyks_keypad_msp_classified_as_security_not_pet() -> None:
@@ -799,6 +799,50 @@ def test_petsafe_smartspin_enum_clean_and_dps():
     assert pc["level_dp"] is None
     assert caps["parsed_dps"]["101"].dp_type != "bool"
     assert caps["parsed_dps"]["102"].dp_type != "bool"
+
+
+def test_real_camera_and_sensor_scale_and_labels():
+    """Verify real Tuya camera (sp), security (qt), and cover (clkg) scale guards and FR labels."""
+    solar_cam = {
+        "id": "bf724a6fc110826c783xqv",
+        "category": "sp",
+        "name": "Solar Wall Light Camera",
+        "dps_status": {"105": False, "110": 5, "124": "ir_mode", "138": False, "145": 100, "150": True, "159": False, "170": False},
+        "schema": [
+            {"id": 110, "code": "sd_status", "name": "SD状态", "mode": "ro", "type": "obj", "property": {"type": "value", "min": 1, "max": 5, "scale": 1, "step": 1}},
+            {"id": 124, "code": "nightvision_mode", "name": "夜视模式", "mode": "rw", "type": "obj", "property": {"type": "enum", "range": ["ir_mode", "color_mode"]}},
+            {"id": 138, "code": "floodlight_switch", "name": "照明开关", "mode": "rw", "type": "obj", "property": {"type": "bool"}},
+            {"id": 145, "code": "wireless_electricity", "name": "电池电量", "mode": "ro", "type": "obj", "property": {"type": "value", "min": 0, "max": 100, "scale": 1, "step": 1}},
+            {"id": 150, "code": "record_switch", "name": "录像开关", "mode": "rw", "type": "obj", "property": {"type": "bool"}},
+            {"id": 159, "code": "siren_switch", "name": "警笛开关", "mode": "rw", "type": "obj", "property": {"type": "bool"}},
+        ],
+    }
+    cam_caps = parse_device_capabilities(solar_cam)
+    assert cam_caps["parsed_dps"]["145"].value == 100
+    assert cam_caps["parsed_dps"]["145"].unit == "%"
+    assert cam_caps["parsed_dps"]["110"].value == 5
+    assert cam_caps["parsed_dps"]["138"].name == "Projecteur / Éclairage"
+    assert cam_caps["parsed_dps"]["150"].name == "Enregistrement SD"
+    assert cam_caps["parsed_dps"]["159"].name == "Sirène"
+    assert cam_caps["camera_caps"]["floodlight_dp"] == "138"
+    assert cam_caps["camera_caps"]["nightvision_dp"] == "124"
+    assert cam_caps["camera_caps"]["battery_dp"] == "145"
+
+    qt_sensor = {
+        "id": "2106585098f4abfdbee0",
+        "category": "qt",
+        "name": "Détecteur Premier",
+        "dps_status": {"101": "0x03", "103": 20},
+        "schema": [
+            {"id": 101, "code": "control", "name": "控制", "mode": "ro", "type": "obj", "property": {"type": "enum", "range": ["0x03", "0x04"]}},
+            {"id": 103, "code": "battery", "name": "电池", "mode": "ro", "type": "obj", "property": {"type": "value", "min": 0, "max": 100, "scale": 1, "step": 1}},
+        ],
+    }
+    qt_caps = parse_device_capabilities(qt_sensor)
+    assert qt_caps["parsed_dps"]["101"].name == "État / Contrôle"
+    assert qt_caps["parsed_dps"]["103"].value == 20
+    assert qt_caps["parsed_dps"]["103"].unit == "%"
+
 
 
 

@@ -185,6 +185,54 @@ _FRENCH_DP_LABELS: dict[str, str] = {
     "phase_c": "Phase C",
     "total_forward_energy": "Énergie totale",
     "power_factor": "Facteur de puissance",
+    # Cameras (sp)
+    "floodlight_switch": "Projecteur / Éclairage",
+    "floodlight_lightness": "Luminosité projecteur",
+    "decibel_switch": "Détection sonore",
+    "decibel_sensitivity": "Sensibilité sonore",
+    "record_switch": "Enregistrement SD",
+    "record_mode": "Mode d'enregistrement",
+    "siren_switch": "Sirène",
+    "ipc_auto_siren": "Sirène automatique",
+    "ipc_siren_duration": "Durée sirène",
+    "ipc_siren_volume": "Volume sirène",
+    "motion_area_switch": "Zone de détection",
+    "humanoid_filter": "Filtre humain",
+    "pir_switch": "Sensibilité PIR",
+    "basic_indicator": "Voyant LED",
+    "basic_flip": "Inversion image",
+    "basic_osd": "Horodatage (OSD)",
+    "basic_nightvision": "Vision nocturne",
+    "nightvision_mode": "Vision nocturne",
+    "basic_anti_flicker": "Anti-scintillement",
+    "basic_device_volume": "Volume haut-parleur",
+    "device_restart": "Redémarrer",
+    "sd_storge": "Stockage SD",
+    "sd_status": "État carte SD",
+    "sd_format": "Formater carte SD",
+    "sd_format_state": "Progression formatage SD",
+    "wireless_electricity": "Batterie",
+    "wireless_powermode": "Alimentation",
+    "wireless_lowpower": "Seuil batterie faible",
+    "wireless_awake": "Caméra éveillée",
+    # Covers (clkg) & Security / Smoke
+    "backlight_switch": "Rétroéclairage LED",
+    "cur_calibration": "Calibration",
+    "control_back": "Sens moteur",
+    "quick_calibration_1": "Durée de course",
+    "signal_quality": "Qualité signal",
+    "smoke_sensor_state": "Détection fumée",
+}
+
+# Tuya firmwares sometimes declare scale=1 on integer-only DPs (0..100 battery, 1..5 sd_status, 1..10 volume)
+_INTEGER_NO_SCALE_CODES = {
+    "wireless_electricity",
+    "battery",
+    "battery_percentage",
+    "residual_electricity",
+    "sd_status",
+    "sd_format_state",
+    "basic_device_volume",
 }
 
 
@@ -301,6 +349,13 @@ def parse_dp_schema(schema_raw: Any, dp_names: dict[str, Any] | None = None) -> 
         step_val = prop_data.get("step")
         scale_val = int(prop_data.get("scale") or 0)
         unit_val = prop_data.get("unit") or None
+
+        code_low = code.lower().strip()
+        if code_low in _INTEGER_NO_SCALE_CODES and scale_val > 0:
+            if code_low in ("sd_status", "sd_format_state") or (max_val is not None and float(max_val) <= 100):
+                scale_val = 0
+        if code_low in ("wireless_electricity", "battery", "battery_percentage", "residual_electricity") and not unit_val:
+            unit_val = "%"
 
         range_opts: list[str] = []
         raw_range = prop_data.get("range")

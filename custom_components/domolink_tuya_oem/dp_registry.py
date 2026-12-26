@@ -297,10 +297,13 @@ def parse_device_capabilities(dev_data: dict[str, Any], user_overrides: dict[str
         spec = schema_specs.get(code_str)
         if spec:
             scaled_val = spec.format_value(val)
+            dp_label = spec.name
+            if dp_label == "Commande volet" and dev_type != "cover":
+                dp_label = "État / Contrôle"
             parsed_dps[code_str] = ParsedDP(
                 dp_id=code_str,
                 code=spec.code,
-                name=spec.name,
+                name=dp_label,
                 dp_type=spec.dp_type,
                 value=scaled_val,
                 raw_value=val,
@@ -688,8 +691,19 @@ def _detect_camera_caps(dps: dict[str, Any]) -> dict[str, Any]:
     private_dp = "105" if "105" in dps else ("basic_private" if "basic_private" in dps else None)
     motion_dp = "134" if "134" in dps else ("motion_switch" if "motion_switch" in dps else None)
     siren_dp = "159" if "159" in dps else ("siren_switch" if "siren_switch" in dps else None)
-    nightvision_dp = "108" if "108" in dps else ("nightvision_mode" if "nightvision_mode" in dps else None)
+    nightvision_dp = (
+        "124" if "124" in dps
+        else ("108" if "108" in dps else ("nightvision_mode" if "nightvision_mode" in dps else None))
+    )
     motion_pic_dp = "115" if "115" in dps else ("movement_detect_pic" if "movement_detect_pic" in dps else None)
+    floodlight_dp = "138" if "138" in dps else ("floodlight_switch" if "floodlight_switch" in dps else None)
+    floodlight_bright_dp = "158" if "158" in dps else ("floodlight_lightness" if "floodlight_lightness" in dps else None)
+    record_dp = "150" if "150" in dps else ("record_switch" if "record_switch" in dps else None)
+    decibel_dp = "139" if "139" in dps else ("decibel_switch" if "decibel_switch" in dps else None)
+    humanoid_dp = "170" if "170" in dps else ("humanoid_filter" if "humanoid_filter" in dps else None)
+    battery_dp = "145" if "145" in dps else ("wireless_electricity" if "wireless_electricity" in dps else None)
+    sd_storage_dp = "109" if "109" in dps else ("sd_storge" if "sd_storge" in dps else None)
+    sd_status_dp = "110" if "110" in dps else ("sd_status" if "sd_status" in dps else None)
 
     return {
         "private_dp": private_dp,
@@ -697,6 +711,14 @@ def _detect_camera_caps(dps: dict[str, Any]) -> dict[str, Any]:
         "siren_dp": siren_dp,
         "nightvision_dp": nightvision_dp,
         "motion_pic_dp": motion_pic_dp,
+        "floodlight_dp": floodlight_dp,
+        "floodlight_bright_dp": floodlight_bright_dp,
+        "record_dp": record_dp,
+        "decibel_dp": decibel_dp,
+        "humanoid_dp": humanoid_dp,
+        "battery_dp": battery_dp,
+        "sd_storage_dp": sd_storage_dp,
+        "sd_status_dp": sd_status_dp,
     }
 
 
