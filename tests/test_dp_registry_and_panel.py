@@ -521,7 +521,7 @@ def test_platforms_include_number_and_select():
     assert "number" in const.PLATFORMS
     assert "select" in const.PLATFORMS
     assert "lock" in const.PLATFORMS
-    assert const.VERSION == "3.2.3"
+    assert const.VERSION == "3.2.4"
 
 
 def test_konyks_keypad_msp_classified_as_security_not_pet() -> None:
@@ -746,6 +746,60 @@ def test_panel_contains_universal_categories():
         assert f'value="{cat}"' in code
     assert "btn-pet-action" in code
     assert "ctrl-pet-toggle" in code
+    assert "btn-copy-diag" in code
+    assert "_copyDeviceDiagnostic" in code
+    assert "data-enum-val" in code
+
+
+def test_petsafe_smartspin_enum_clean_and_dps():
+    """Verify PetSafe SmartSpin ScoopFree (wf_ble_msp) detects enum DP 106 clean cycle and preserves DP 101/102."""
+    petsafe = {
+        "id": "bfe5e60ba13c5a235aaqpo",
+        "category": "msp",
+        "name": "Litière Salon",
+        "product_name": "wf_ble_msp",
+        "dps_status": {
+            "4": True,
+            "5": 7,
+            "7": 0,
+            "10": False,
+            "16": False,
+            "22": 0,
+            "24": "standby",
+            "101": 48,
+            "102": "ADwOAg==",
+            "103": False,
+            "106": "standby",
+            "107": "finish_clean",
+            "111": True,
+        },
+        "schema": [
+            {"id": 4, "code": "auto_clean", "name": "Auto clean", "mode": "rw", "type": "obj", "property": {"type": "bool"}},
+            {"id": 101, "code": "motor_current", "name": "Courant", "mode": "ro", "type": "obj", "property": {"type": "value", "min": 0, "max": 999, "step": 1, "unit": "mA"}},
+            {"id": 102, "code": "cat_duration_weight", "name": "Cat duration weight", "mode": "ro", "type": "raw"},
+            {"id": 103, "code": "child_lock", "name": "Sécurité enfant", "mode": "rw", "type": "obj", "property": {"type": "bool"}},
+            {"id": 106, "code": "clean", "name": "Cycle nettoyage", "mode": "rw", "type": "obj", "property": {"type": "enum", "range": ["standby", "cleaning", "pause"]}},
+            {"id": 107, "code": "history_record", "name": "History record", "mode": "ro", "type": "obj", "property": {"type": "enum", "range": ["enter", "done", "finish_clean", "garbage_full"]}},
+            {"id": 111, "code": "deodorizer_box", "name": "Deodorizer box", "mode": "rw", "type": "obj", "property": {"type": "bool"}},
+        ],
+    }
+    caps = parse_device_capabilities(petsafe)
+    assert caps["device_type"] == "pet"
+    pc = caps["pet_caps"]
+    assert pc["clean_dp"] == "106"
+    assert pc["clean_type"] == "enum"
+    assert pc["clean_start_val"] == "cleaning"
+    assert pc["clean_pause_val"] == "pause"
+    assert pc["clean_stop_val"] == "standby"
+    assert pc["auto_clean_dp"] == "4"
+    assert pc["deodorize_dp"] == "111"
+    assert pc["child_lock_dp"] == "103"
+    assert pc["history_dp"] == "107"
+    assert pc["empty_dp"] is None
+    assert pc["level_dp"] is None
+    assert caps["parsed_dps"]["101"].dp_type != "bool"
+    assert caps["parsed_dps"]["102"].dp_type != "bool"
+
 
 
 

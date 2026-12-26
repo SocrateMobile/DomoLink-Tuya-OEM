@@ -44,5 +44,5 @@
     "tuya-mobile>=1.2.0",
     "tinytuya>=1.16.0"
   ],
-  "version": "3.2.3"
+  "version": "3.2.4"
 }

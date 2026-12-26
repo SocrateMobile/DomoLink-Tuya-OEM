@@ -1991,10 +1991,15 @@ class DomolinkTuyaPanel extends HTMLElement {
 
             <!-- DP Inspector Accordion -->
             <div class="dp-inspector">
-              <button class="dp-toggle-btn" data-toggle-dps="${dev.id}">
-                <span>⚙️ Mode avancé · DPs (${Object.keys(parsedDps).length})</span>
-                <span>${isExpanded ? "▲ Masquer" : "▼ Déplier"}</span>
-              </button>
+              <div style="display: flex; align-items: center; gap: 6px;">
+                <button class="dp-toggle-btn" data-toggle-dps="${dev.id}" style="flex: 1;">
+                  <span>⚙️ Mode avancé · DPs (${Object.keys(parsedDps).length})</span>
+                  <span>${isExpanded ? "▲ Masquer" : "▼ Déplier"}</span>
+                </button>
+                <button class="btn-action btn-copy-diag" data-dev-id="${dev.id}" title="Copier le JSON diagnostic anonymisé (sans secrets) dans le presse-papiers" style="font-size: 11px; padding: 5px 9px; white-space: nowrap;">
+                  📋 Diagnostic
+                </button>
+              </div>
 
               ${isExpanded ? `
                 <table class="dp-table">
@@ -2045,7 +2050,10 @@ class DomolinkTuyaPanel extends HTMLElement {
                     }).join("")}
                   </tbody>
                 </table>
-                <div style="display: flex; justify-content: flex-end; margin-top: 8px;">
+                <div style="display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; flex-wrap: wrap;">
+                  <button class="btn-action btn-copy-diag" data-dev-id="${dev.id}" style="font-size: 11px; padding: 4px 10px;">
+                    📋 Copier diagnostic (anonymisé)
+                  </button>
                   <button class="btn-action btn-export-device" data-dev-id="${dev.id}" style="font-size: 11px; padding: 4px 10px;">
                     📥 Exporter la fiche technique (JSON)
                   </button>
@@ -2279,9 +2287,10 @@ class DomolinkTuyaPanel extends HTMLElement {
     }
 
     // 4. SENSORS, SECURITY & UNIVERSAL PRODUCTION WIDGETS
-    // 3b. PET / SELF-CLEANING LITTER BOX CONTROLS (Amicura 65L / Cura / Tuya msp)
+    // 3b. PET / SELF-CLEANING LITTER BOX CONTROLS (Amicura 65L / Cura / PetSafe SmartSpin / Tuya msp)
     if (dev.device_type === "pet") {
       const pc = dev.pet_caps || {};
+      const parsedDps = dev.parsed_dps || {};
       const statusVal = pc.status_dp ? dps[pc.status_dp] : (dps["status"] ?? dps["24"]);
       const rawWeight = pc.weight_dp ? dps[pc.weight_dp] : (dps["cat_weight"] ?? dps["6"]);
       const weightKg = rawWeight !== undefined && rawWeight !== null
@@ -2289,15 +2298,65 @@ class DomolinkTuyaPanel extends HTMLElement {
         : null;
       const visits = pc.visits_dp ? dps[pc.visits_dp] : (dps["excretion_times_day"] ?? dps["7"]);
       const duration = pc.duration_dp ? dps[pc.duration_dp] : (dps["excretion_time_day"] ?? dps["8"]);
-      const binFull = pc.bin_full_dp ? Boolean(dps[pc.bin_full_dp]) : Boolean(dps["trash_status"] || dps["bin_full"] || dps["litter_full"]);
+      const statusLower = String(statusVal || "").toLowerCase();
+      const historyVal = pc.history_dp ? dps[pc.history_dp] : null;
+      const binFull = (pc.bin_full_dp ? Boolean(dps[pc.bin_full_dp]) : Boolean(dps["trash_status"] || dps["bin_full"] || dps["litter_full"]))
+        || statusLower === "garbage_box_full" || statusLower === "garbage_full"
+        || String(historyVal || "").toLowerCase() === "garbage_full";
 
-      const cleanDp = pc.clean_dp || (dps["manual_clean"] !== undefined ? "manual_clean" : (dps["clean"] !== undefined ? "clean" : ("9" in dps ? "9" : null)));
+      let cleanDp = pc.clean_dp || (dps["manual_clean"] !== undefined ? "manual_clean" : (dps["clean"] !== undefined ? "clean" : ("9" in dps ? "9" : null)));
+      if (!cleanDp) {
+        const enumCleanEntry = Object.entries(parsedDps).find(
+          ([, p]) => p && p.writable && (p.code === "clean" || p.code === "manual_clean" || /cycle nettoyage|manual_clean/i.test(p.name || ""))
+        );
+        if (enumCleanEntry) cleanDp = enumCleanEntry[0];
+      }
+      const cleanParsed = cleanDp ? parsedDps[cleanDp] : null;
+      const isEnumClean = pc.clean_type === "enum" || (cleanParsed && (cleanParsed.type === "enum" || (Array.isArray(cleanParsed.options) && cleanParsed.options.length > 0)));
+      const cleanOpts = (pc.clean_options && pc.clean_options.length) ? pc.clean_options : ((cleanParsed && Array.isArray(cleanParsed.options)) ? cleanParsed.options : []);
+      const cleanStartVal = pc.clean_start_val !== undefined && isEnumClean
+        ? String(pc.clean_start_val)
+        : (cleanOpts.find((o) => /clean|start|run|scoop|spin/i.test(o)) || "cleaning");
+      const cleanPauseVal = pc.clean_pause_val !== undefined && isEnumClean
+        ? (pc.clean_pause_val ? String(pc.clean_pause_val) : null)
+        : (cleanOpts.find((o) => /pause/i.test(o)) || null);
+      const cleanStopVal = pc.clean_stop_val !== undefined && isEnumClean
+        ? String(pc.clean_stop_val)
+        : (cleanOpts.find((o) => /standby|stop|idle|cancel|off/i.test(o)) || "standby");
+
       const emptyDp = pc.empty_dp || (dps["pour_sand"] !== undefined ? "pour_sand" : (dps["empty"] !== undefined ? "empty" : null));
       const levelDp = pc.level_dp || (dps["smooth_sand"] !== undefined ? "smooth_sand" : (dps["level"] !== undefined ? "level" : null));
       const autoCleanDp = pc.auto_clean_dp || (dps["auto_clean"] !== undefined ? "auto_clean" : (dps["4"] !== undefined ? "4" : null));
       const deoDp = pc.deodorize_dp || (dps["deodorization"] !== undefined ? "deodorization" : (dps["deodorize"] !== undefined ? "deodorize" : (dps["17"] !== undefined ? "17" : null)));
       const lockDp = pc.child_lock_dp || (dps["child_lock"] !== undefined ? "child_lock" : null);
-      const isCleaning = cleanDp ? Boolean(dps[cleanDp]) : false;
+
+      const curCleanRaw = cleanDp ? dps[cleanDp] : null;
+      const curCleanStr = String(curCleanRaw || "").toLowerCase();
+      const isCleaning = isEnumClean
+        ? (curCleanStr === cleanStartVal.toLowerCase() || statusLower === "cleaning")
+        : Boolean(curCleanRaw);
+      const isPaused = isEnumClean && cleanPauseVal && (curCleanStr === cleanPauseVal.toLowerCase() || statusLower === "pause");
+
+      let cleanButtonsHtml = "";
+      if (cleanDp) {
+        if (isEnumClean) {
+          if (isCleaning) {
+            cleanButtonsHtml = `
+              ${cleanPauseVal ? `<button class="btn-action btn-pet-action" data-dev-id="${dev.id}" data-dp="${cleanDp}" data-enum-val="${this._escapeHtml(cleanPauseVal)}">⏸️ Pause</button>` : ""}
+              <button class="btn-action primary btn-pet-action" data-dev-id="${dev.id}" data-dp="${cleanDp}" data-enum-val="${this._escapeHtml(cleanStopVal)}">⏹️ Stopper</button>
+            `;
+          } else if (isPaused) {
+            cleanButtonsHtml = `
+              <button class="btn-action primary btn-pet-action" data-dev-id="${dev.id}" data-dp="${cleanDp}" data-enum-val="${this._escapeHtml(cleanStartVal)}">▶️ Reprendre</button>
+              <button class="btn-action btn-pet-action" data-dev-id="${dev.id}" data-dp="${cleanDp}" data-enum-val="${this._escapeHtml(cleanStopVal)}">⏹️ Stopper</button>
+            `;
+          } else {
+            cleanButtonsHtml = `<button class="btn-action primary btn-pet-action" data-dev-id="${dev.id}" data-dp="${cleanDp}" data-enum-val="${this._escapeHtml(cleanStartVal)}">🧹 Nettoyer</button>`;
+          }
+        } else {
+          cleanButtonsHtml = `<button class="btn-action primary btn-pet-action" data-dev-id="${dev.id}" data-dp="${cleanDp}" data-next="${isCleaning ? "false" : "true"}">${isCleaning ? "⏹️ Stopper nettoyage" : "🧹 Nettoyer"}</button>`;
+        }
+      }
 
       return `
         <div class="control-row" style="margin-bottom: 8px;">
@@ -2309,10 +2368,11 @@ class DomolinkTuyaPanel extends HTMLElement {
           ${weightKg !== null ? `<div class="metric-item"><span class="metric-val">${weightKg} kg</span><span class="metric-lbl">Poids chat</span></div>` : ""}
           ${visits !== undefined && visits !== null ? `<div class="metric-item"><span class="metric-val">${visits}</span><span class="metric-lbl">Passages</span></div>` : ""}
           ${duration !== undefined && duration !== null ? `<div class="metric-item"><span class="metric-val">${duration} s</span><span class="metric-lbl">Durée</span></div>` : ""}
+          ${historyVal ? `<div class="metric-item"><span class="metric-val" style="font-size:12px;">${this._escapeHtml(String(historyVal))}</span><span class="metric-lbl">Dernier cycle</span></div>` : ""}
         </div>
 
         <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
-          ${cleanDp ? `<button class="btn-action primary btn-pet-action" data-dev-id="${dev.id}" data-dp="${cleanDp}" data-next="${isCleaning ? "false" : "true"}">${isCleaning ? "⏹️ Stopper nettoyage" : "🧹 Nettoyer"}</button>` : ""}
+          ${cleanButtonsHtml}
           ${emptyDp ? `<button class="btn-action btn-pet-action" data-dev-id="${dev.id}" data-dp="${emptyDp}" data-next="true">🗑️ Vider</button>` : ""}
           ${levelDp ? `<button class="btn-action btn-pet-action" data-dev-id="${dev.id}" data-dp="${levelDp}" data-next="true">✨ Lisser</button>` : ""}
         </div>
@@ -2999,8 +3059,10 @@ class DomolinkTuyaPanel extends HTMLElement {
     // Pet / Litter Box & Universal Actions & Toggles
     root.querySelectorAll(".btn-pet-action").forEach((btn) => {
       btn.onclick = () => {
-        const nextVal = btn.dataset.next !== undefined ? btn.dataset.next === "true" : true;
-        this._sendRawDp(btn.dataset.devId, btn.dataset.dp, nextVal);
+        const val = btn.dataset.enumVal !== undefined
+          ? btn.dataset.enumVal
+          : (btn.dataset.next !== undefined ? btn.dataset.next === "true" : true);
+        this._sendRawDp(btn.dataset.devId, btn.dataset.dp, val);
       };
     });
 
@@ -3069,12 +3131,90 @@ class DomolinkTuyaPanel extends HTMLElement {
       };
     });
 
-    // Device technical sheet export
+    // Device technical sheet export & 1-click anonymized diagnostic copy
     root.querySelectorAll(".btn-export-device").forEach((btn) => {
       btn.onclick = () => {
         this._exportDeviceCard(btn.dataset.devId);
       };
     });
+    root.querySelectorAll(".btn-copy-diag").forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        this._copyDeviceDiagnostic(btn.dataset.devId, btn);
+      };
+    });
+  }
+
+  async _copyDeviceDiagnostic(devId, btn) {
+    const devices = (this._dashboardData && this._dashboardData.devices) || [];
+    const dev = devices.find((d) => d.id === devId);
+    if (!dev) return;
+
+    const maskId = (val) => {
+      const s = String(val || "");
+      return s.length > 4 ? `${s.slice(0, 4)}***` : "***";
+    };
+    const maskIp = (ip) => {
+      if (!ip) return "";
+      const parts = String(ip).split(".");
+      return parts.length === 4 ? `${parts[0]}.${parts[1]}.***.***` : "***";
+    };
+
+    const diagData = {
+      id: maskId(dev.id),
+      name: dev.name,
+      product_name: dev.product_name,
+      brand_name: dev.brand_name,
+      category: dev.category,
+      device_type: dev.device_type,
+      online: dev.online,
+      lan_active: dev.lan_active,
+      lan_method: dev.lan_method,
+      ip: maskIp(dev.ip),
+      local_key: "***REDACTED***",
+      caps: {
+        pet_caps: dev.pet_caps || {},
+        lock_caps: dev.lock_caps || {},
+        light_caps: dev.light_caps || {},
+        climate_caps: dev.climate_caps || {},
+        cover_caps: dev.cover_caps || {},
+        camera_caps: dev.camera_caps || {},
+      },
+      parsed_dps: dev.parsed_dps,
+      raw_dps: dev.raw_dps,
+      export_date: new Date().toISOString(),
+    };
+
+    const text = JSON.stringify(diagData, null, 2);
+    let copied = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch (_err) {
+      copied = false;
+    }
+    if (!copied) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        copied = document.execCommand("copy");
+      } catch (_err) {
+        copied = false;
+      }
+      document.body.removeChild(ta);
+    }
+
+    if (btn) {
+      const orig = btn.textContent;
+      btn.textContent = copied ? "✓ Copié !" : "⚠️ Échec copie";
+      setTimeout(() => { btn.textContent = orig; }, 2200);
+    }
   }
 
   _exportDeviceCard(devId) {

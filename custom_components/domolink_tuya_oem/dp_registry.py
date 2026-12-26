@@ -371,10 +371,10 @@ def _parse_single_dp(code: str, val: Any, dev_type: str) -> ParsedDP:
     elif code in ("manual_clean", "clean") or (dev_type == "pet" and code == "9"):
         name = "Nettoyage manuel"
         dp_type = "bool"
-    elif code in ("pour_sand", "empty", "empty_cat_litter") or (dev_type == "pet" and code == "101"):
+    elif code in ("pour_sand", "empty", "empty_cat_litter") or (dev_type == "pet" and code == "101" and isinstance(val, bool)):
         name = "Vidange complète"
         dp_type = "bool"
-    elif code in ("smooth_sand", "level") or (dev_type == "pet" and code == "102"):
+    elif code in ("smooth_sand", "level") or (dev_type == "pet" and code == "102" and isinstance(val, bool)):
         name = "Lissage de la litière"
         dp_type = "bool"
     elif code in ("deodorization", "deodorize", "uv") or (dev_type == "pet" and code == "17" and isinstance(val, bool)):
@@ -708,39 +708,105 @@ def _detect_pet_caps(dps: dict[str, Any], parsed_dps: dict[str, ParsedDP] | None
                 return c
         return None
 
-    def _pick_by_name(*keywords: str) -> str | None:
+    def _pick_by_code(*codes: str, writable_only: bool = False) -> str | None:
+        if not parsed_dps:
+            return None
+        code_set = {c.lower() for c in codes}
+        for dp_id, pd in parsed_dps.items():
+            if pd.code.lower() in code_set and (not writable_only or pd.writable):
+                return dp_id
+        return None
+
+    def _pick_by_name(*keywords: str, writable_only: bool = True) -> str | None:
         if not parsed_dps:
             return None
         for dp_id, pd in parsed_dps.items():
             label = f"{pd.code} {pd.name}".lower()
-            if any(k in label for k in keywords) and pd.writable:
+            if any(k in label for k in keywords) and (not writable_only or pd.writable):
                 return dp_id
         return None
 
-    clean_dp = _pick("manual_clean", "clean", "clean_switch") or _pick_by_name("nettoyage manuel", "manual_clean") or ("9" if "9" in dps else None)
-    auto_clean_dp = _pick("auto_clean") or _pick_by_name("nettoyage auto", "auto_clean") or ("4" if "4" in dps else None)
-    empty_dp = _pick("pour_sand", "empty", "empty_cat_litter") or _pick_by_name("vidange", "pour_sand", "empty_cat_litter")
-    level_dp = _pick("smooth_sand", "level") or _pick_by_name("lissage", "smooth_sand")
-    deodorize_dp = _pick("deodorization", "deodorize", "uv") or _pick_by_name("désodoris", "deodoriz") or ("17" if "17" in dps else None)
-    child_lock_dp = _pick("child_lock") or _pick_by_name("enfant", "child_lock")
-    light_dp = _pick("light", "16")
+    clean_dp = (
+        _pick("manual_clean", "clean", "clean_switch")
+        or _pick_by_code("manual_clean", "clean", "clean_switch", writable_only=True)
+        or _pick_by_name("nettoyage manuel", "cycle nettoyage", "manual_clean")
+        or ("9" if "9" in dps else None)
+    )
+    auto_clean_dp = (
+        _pick("auto_clean")
+        or _pick_by_code("auto_clean", writable_only=True)
+        or _pick_by_name("nettoyage auto", "auto_clean")
+        or ("4" if "4" in dps else None)
+    )
+    empty_dp = (
+        _pick("pour_sand", "empty", "empty_cat_litter")
+        or _pick_by_code("pour_sand", "empty", "empty_cat_litter", writable_only=True)
+        or _pick_by_name("vidange", "pour_sand", "empty_cat_litter")
+    )
+    level_dp = (
+        _pick("smooth_sand", "level")
+        or _pick_by_code("smooth_sand", "level", writable_only=True)
+        or _pick_by_name("lissage", "smooth_sand")
+    )
+    deodorize_dp = (
+        _pick("deodorization", "deodorize", "deodorizer_box", "uv")
+        or _pick_by_code("deodorization", "deodorize", "deodorizer_box", "uv", writable_only=True)
+        or _pick_by_name("désodoris", "deodoriz")
+        or ("17" if "17" in dps and isinstance(dps.get("17"), bool) else None)
+    )
+    child_lock_dp = (
+        _pick("child_lock")
+        or _pick_by_code("child_lock", writable_only=True)
+        or _pick_by_name("enfant", "child_lock")
+    )
+    light_dp = _pick("light", "16") or _pick_by_code("light", writable_only=True)
+    sleep_dp = _pick("sleep", "quiet_mode", "do_not_disturb") or _pick_by_code("sleep", "quiet_mode", "do_not_disturb", writable_only=True)
+    history_dp = _pick("history_record") or _pick_by_code("history_record")
+
+    # Detect enum-based clean cycle (e.g. PetSafe SmartSpin DP 106: ["standby", "cleaning", "pause"])
+    clean_type = "bool"
+    clean_options: list[str] = []
+    clean_start_val: Any = True
+    clean_pause_val: Any = None
+    clean_stop_val: Any = False
+    if clean_dp and parsed_dps and clean_dp in parsed_dps:
+        cpd = parsed_dps[clean_dp]
+        if cpd.dp_type == "enum" or (cpd.options and isinstance(cpd.options, list)):
+            clean_type = "enum"
+            clean_options = [str(o) for o in (cpd.options or [])]
+            low_map = [(o, o.lower()) for o in clean_options]
+            clean_start_val = next(
+                (o for o, lo in low_map if any(k in lo for k in ("clean", "start", "run", "scoop", "spin"))),
+                clean_options[1] if len(clean_options) > 1 else "cleaning",
+            )
+            clean_pause_val = next((o for o, lo in low_map if "pause" in lo), None)
+            clean_stop_val = next(
+                (o for o, lo in low_map if any(k in lo for k in ("standby", "stop", "idle", "cancel", "off"))),
+                clean_options[0] if clean_options else "standby",
+            )
 
     return {
         "clean_dp": clean_dp,
+        "clean_type": clean_type,
+        "clean_options": clean_options,
+        "clean_start_val": clean_start_val,
+        "clean_pause_val": clean_pause_val,
+        "clean_stop_val": clean_stop_val,
         "auto_clean_dp": auto_clean_dp,
         "empty_dp": empty_dp,
         "level_dp": level_dp,
         "deodorize_dp": deodorize_dp,
         "child_lock_dp": child_lock_dp,
         "light_dp": light_dp,
-        "sleep_dp": _pick("sleep", "quiet_mode", "do_not_disturb"),
-        "kitten_dp": _pick("kitten_mode"),
-        "delay_dp": _pick("delay_clean_time", "5"),
-        "weight_dp": _pick("cat_weight", "6"),
-        "visits_dp": _pick("excretion_times_day", "7"),
-        "duration_dp": _pick("excretion_time_day", "8"),
-        "bin_full_dp": _pick("trash_status", "bin_full", "litter_full"),
-        "presence_dp": _pick("cat_in", "cat_near"),
-        "status_dp": _pick("status", "24"),
-        "fault_dp": _pick("fault", "22"),
+        "sleep_dp": sleep_dp,
+        "kitten_dp": _pick("kitten_mode") or _pick_by_code("kitten_mode", writable_only=True),
+        "delay_dp": _pick("delay_clean_time", "5") or _pick_by_code("delay_clean_time", writable_only=True),
+        "weight_dp": _pick("cat_weight", "6") or _pick_by_code("cat_weight"),
+        "visits_dp": _pick("excretion_times_day", "7") or _pick_by_code("excretion_times_day"),
+        "duration_dp": _pick("excretion_time_day", "8") or _pick_by_code("excretion_time_day"),
+        "bin_full_dp": _pick("trash_status", "bin_full", "litter_full") or _pick_by_code("trash_status", "bin_full", "litter_full"),
+        "presence_dp": _pick("cat_in", "cat_near") or _pick_by_code("cat_in", "cat_near"),
+        "status_dp": _pick("status", "24") or _pick_by_code("status"),
+        "fault_dp": _pick("fault", "22") or _pick_by_code("fault"),
+        "history_dp": history_dp,
     }
