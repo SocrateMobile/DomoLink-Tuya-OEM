@@ -13,6 +13,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import TuyaOEMDataCoordinator
+from .dp_registry import parse_device_capabilities
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -23,11 +24,14 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up DomoLink Tuya OEM button entities."""
-    coordinator: TuyaOEMDataCoordinator = hass.data[DOMAIN][entry.entry_id]
+    entry_store = hass.data[DOMAIN][entry.entry_id]
+    coordinator: TuyaOEMDataCoordinator = (
+        entry_store["coordinator"] if isinstance(entry_store, dict) else entry_store
+    )
     entities: list[ButtonEntity] = []
 
     for dev_id, dev in (coordinator.data or {}).items():
-        caps = dev.get("caps") or {}
+        caps = dev.get("caps") or parse_device_capabilities(dev)
         if caps.get("device_type") != "pet":
             continue
         pet_caps = caps.get("pet_caps") or {}
@@ -128,4 +132,6 @@ class DomoLinkTuyaActionButton(CoordinatorEntity[TuyaOEMDataCoordinator], Button
             self._dp_id,
             self._payload,
         )
-        await self.coordinator.async_send_command(self._device_id, {self._dp_id: self._payload})
+        await self.coordinator.async_send_command(
+            self._device_id, [{"code": self._dp_id, "value": self._payload}]
+        )

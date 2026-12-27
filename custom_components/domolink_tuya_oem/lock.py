@@ -56,7 +56,10 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up DomoLink Tuya OEM smart lock entities."""
-    coordinator: TuyaOEMDataCoordinator = hass.data[DOMAIN][entry.entry_id]
+    entry_store = hass.data[DOMAIN][entry.entry_id]
+    coordinator: TuyaOEMDataCoordinator = (
+        entry_store["coordinator"] if isinstance(entry_store, dict) else entry_store
+    )
     entities: list[LockEntity] = []
     for dev_id, dev in (coordinator.data or {}).items():
         if is_smart_lock_device(dev):
