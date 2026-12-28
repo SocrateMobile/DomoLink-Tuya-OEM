@@ -919,22 +919,34 @@ class TuyaOEMMobileClient:
             await self.login()
         gw_id = self._device_gw_map.get(device_id) or device_id
         payload = {"devId": device_id, "gwId": gw_id}
+        last_err = ""
         for api, ver in (
+            ("tuya.m.device.upgrade.info.get", "1.0"),
+            ("thing.m.device.upgrade.info.get", "1.0"),
+            ("tuya.m.device.firm.info.get", "2.0"),
+            ("tuya.m.device.firm.info.get", "1.0"),
             ("tuya.m.device.ota.get", "1.0"),
             ("tuya.m.device.ota.info.get", "2.0"),
             ("tuya.m.device.ota.info.get", "1.0"),
-            ("thing.m.device.ota.info.get", "1.0"),
             ("s.m.dev.ota.get", "1.0"),
         ):
             try:
                 res = await self._client._call(api, payload, version=ver)
+                if isinstance(res, dict) and res.get("success") is False:
+                    last_err = f"{api}: {res.get('errorCode') or res.get('errorMsg')}"
+                    continue
                 if res:
                     parsed = _normalize_ota_modules(res)
+                    parsed["api"] = f"{api}@{ver}"
                     if parsed.get("available") or parsed.get("current_version"):
                         return parsed
             except Exception as err:
+                last_err = f"{api}: {err}"
                 _LOGGER.debug("Mobile OTA check %s (v%s) for %s: %s", api, ver, device_id, err)
-        return _normalize_ota_modules([])
+        empty = _normalize_ota_modules([])
+        if last_err:
+            empty["desc"] = last_err[:120]
+        return empty
 
     async def trigger_device_ota(self, device_id: str, module_type: int = 0) -> bool:
         """Trigger OTA firmware upgrade via Tuya Mobile OEM gateway."""
@@ -943,12 +955,16 @@ class TuyaOEMMobileClient:
         gw_id = self._device_gw_map.get(device_id) or device_id
         payload = {"devId": device_id, "gwId": gw_id, "type": int(module_type)}
         for api, ver in (
+            ("tuya.m.device.upgrade.confirm", "1.0"),
+            ("tuya.m.device.upgrade.start", "1.0"),
             ("tuya.m.device.ota.upgrade", "1.0"),
             ("tuya.m.device.ota.upgrade.start", "1.0"),
             ("thing.m.device.ota.upgrade", "1.0"),
         ):
             try:
                 res = await self._client._call(api, payload, version=ver)
+                if isinstance(res, dict) and res.get("success") is False:
+                    continue
                 if res is not False:
                     return True
             except Exception as err:

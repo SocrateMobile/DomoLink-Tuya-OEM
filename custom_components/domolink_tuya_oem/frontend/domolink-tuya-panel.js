@@ -1143,6 +1143,7 @@ class DomolinkTuyaPanel extends HTMLElement {
         }
         .dp-table {
           width: 100%;
+          table-layout: fixed;
           border-collapse: collapse;
           font-size: 11px;
           margin-top: 8px;
@@ -1156,6 +1157,10 @@ class DomolinkTuyaPanel extends HTMLElement {
         .dp-table td {
           padding: 4px 6px;
           border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+          max-width: 160px;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
         }
         .dp-code {
           color: #f59e0b;
@@ -3326,6 +3331,14 @@ class DomolinkTuyaPanel extends HTMLElement {
       lan_method: dev.lan_method,
       ip: maskIp(dev.ip),
       local_key: "***REDACTED***",
+      ota: {
+        available: Boolean(dev.ota_available),
+        in_progress: Boolean(dev.ota_in_progress),
+        current_version: dev.ota_current_version || null,
+        target_version: dev.ota_target_version || null,
+        module_type: dev.ota_module_type ?? 0,
+        desc: dev.ota_desc || "",
+      },
       caps: {
         pet_caps: dev.pet_caps || {},
         lock_caps: dev.lock_caps || {},
