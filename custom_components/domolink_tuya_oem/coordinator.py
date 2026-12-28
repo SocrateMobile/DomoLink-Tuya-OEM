@@ -419,7 +419,7 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
                     if has_missing_ips:
                         self.hass.async_create_task(self.lan_resolver.async_resolve_missing_ips())
                     now_ts = time.monotonic()
-                    if (now_ts - self._last_ota_scan_ts) > 21600.0 and hasattr(self.hass, "async_create_task"):
+                    if (self._last_ota_scan_ts == 0.0 or (now_ts - self._last_ota_scan_ts) > 21600.0) and hasattr(self.hass, "async_create_task"):
                         self._last_ota_scan_ts = now_ts
                         self.hass.async_create_task(self.async_check_ota())
 
@@ -488,7 +488,7 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
                     if has_missing_ips:
                         self.hass.async_create_task(self.lan_resolver.async_resolve_missing_ips())
                     now_ts = time.monotonic()
-                    if (now_ts - self._last_ota_scan_ts) > 21600.0 and hasattr(self.hass, "async_create_task"):
+                    if (self._last_ota_scan_ts == 0.0 or (now_ts - self._last_ota_scan_ts) > 21600.0) and hasattr(self.hass, "async_create_task"):
                         self._last_ota_scan_ts = now_ts
                         self.hass.async_create_task(self.async_check_ota())
 

@@ -1427,6 +1427,7 @@ class DomolinkTuyaPanel extends HTMLElement {
           <div class="pill ${this._selectedCategory === "lock" ? "active" : ""}" data-cat="lock">🔐 Serrures</div>
           <div class="pill ${this._selectedCategory === "appliance" ? "active" : ""}" data-cat="appliance">🍳 Électroménager</div>
           <div class="pill ${this._selectedCategory === "ev" ? "active" : ""}" data-cat="ev">🚗 Véhicules & EV</div>
+          <button class="pill" id="btn-check-ota-top" style="border-color:rgba(239,68,68,.55);color:#fca5a5;cursor:pointer;" title="Scanner les mises à jour firmware Tuya sur tous les appareils en ligne">⬆️ Vérifier MAJ</button>
 
           ${rooms.length > 0 ? `
             <select class="room-select" id="select-room-filter" title="Filtrer par pièce">
@@ -2929,7 +2930,10 @@ class DomolinkTuyaPanel extends HTMLElement {
 
     // Device Card Accordion Toggle
     root.querySelectorAll("[data-toggle-card]").forEach((hdr) => {
-      hdr.onclick = () => {
+      hdr.onclick = (ev) => {
+        if (ev && ev.target && ev.target.closest && ev.target.closest(".btn-trigger-ota")) {
+          return;
+        }
         const devId = hdr.dataset.toggleCard;
         if (this._expandedCards.has(devId)) {
           this._expandedCards.delete(devId);
@@ -3046,24 +3050,25 @@ class DomolinkTuyaPanel extends HTMLElement {
     if (btnScan) {
       btnScan.onclick = () => this._scanLan();
     }
+    const runCheckOta = async () => {
+      this._showToast("🔍 Vérification des mises à jour firmware Tuya…");
+      try {
+        const res = await this._hass.callWS({ type: "domolink_tuya_oem/check_ota" });
+        await this._fetchDashboard(true);
+        const found = Number((res && res.updates_found) || 0);
+        this._showToast(
+          found > 0
+            ? `🔥 ${found} mise(s) à jour firmware disponible(s) !`
+            : `✅ Tous vos appareils (${(res && res.checked) || 0}) sont à jour.`
+        );
+      } catch (err) {
+        this._showToast(`Erreur vérif MAJ : ${(err && err.message) || err}`);
+      }
+    };
     const btnCheckOta = root.querySelector("#btn-check-ota");
-    if (btnCheckOta) {
-      btnCheckOta.onclick = async () => {
-        this._showToast("🔍 Vérification des mises à jour firmware Tuya…");
-        try {
-          const res = await this._hass.callWS({ type: "domolink_tuya_oem/check_ota" });
-          await this._fetchDashboard(true);
-          const found = Number((res && res.updates_found) || 0);
-          this._showToast(
-            found > 0
-              ? `🔥 ${found} mise(s) à jour firmware disponible(s) !`
-              : `✅ Tous vos appareils (${(res && res.checked) || 0}) sont à jour.`
-          );
-        } catch (err) {
-          this._showToast(`Erreur vérif MAJ : ${(err && err.message) || err}`);
-        }
-      };
-    }
+    if (btnCheckOta) btnCheckOta.onclick = runCheckOta;
+    const btnCheckOtaTop = root.querySelector("#btn-check-ota-top");
+    if (btnCheckOtaTop) btnCheckOtaTop.onclick = runCheckOta;
 
     // Account sync and remove buttons
     root.querySelectorAll(".btn-sync-account").forEach((btn) => {

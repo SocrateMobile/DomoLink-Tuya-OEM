@@ -63,6 +63,9 @@ def _normalize_ota_modules(raw: Any) -> dict[str, Any]:
             st = 0
         cur_v = str(m.get("currentVersion") or m.get("current_version") or "").strip() or None
         tgt_v = str(m.get("version") or m.get("targetVersion") or m.get("target_version") or "").strip() or None
+        need_upg = bool(m.get("needUpgrade") or m.get("need_upgrade"))
+        if st == 0 and (need_upg or (cur_v and tgt_v and cur_v != tgt_v and m.get("upgradeType") is not None)):
+            st = 1
         try:
             m_type = int(m.get("type") if m.get("type") is not None else (m.get("moduleType") or 0))
         except (TypeError, ValueError):
@@ -914,15 +917,21 @@ class TuyaOEMMobileClient:
         """Check OTA firmware availability via Tuya Mobile OEM gateway."""
         if not self._client:
             await self.login()
+        gw_id = self._device_gw_map.get(device_id) or device_id
+        payload = {"devId": device_id, "gwId": gw_id}
         for api, ver in (
+            ("tuya.m.device.ota.get", "1.0"),
             ("tuya.m.device.ota.info.get", "2.0"),
             ("tuya.m.device.ota.info.get", "1.0"),
             ("thing.m.device.ota.info.get", "1.0"),
+            ("s.m.dev.ota.get", "1.0"),
         ):
             try:
-                res = await self._client._call(api, {"devId": device_id}, version=ver)
+                res = await self._client._call(api, payload, version=ver)
                 if res:
-                    return _normalize_ota_modules(res)
+                    parsed = _normalize_ota_modules(res)
+                    if parsed.get("available") or parsed.get("current_version"):
+                        return parsed
             except Exception as err:
                 _LOGGER.debug("Mobile OTA check %s (v%s) for %s: %s", api, ver, device_id, err)
         return _normalize_ota_modules([])
@@ -931,17 +940,15 @@ class TuyaOEMMobileClient:
         """Trigger OTA firmware upgrade via Tuya Mobile OEM gateway."""
         if not self._client:
             await self.login()
+        gw_id = self._device_gw_map.get(device_id) or device_id
+        payload = {"devId": device_id, "gwId": gw_id, "type": int(module_type)}
         for api, ver in (
             ("tuya.m.device.ota.upgrade", "1.0"),
             ("tuya.m.device.ota.upgrade.start", "1.0"),
             ("thing.m.device.ota.upgrade", "1.0"),
         ):
             try:
-                res = await self._client._call(
-                    api,
-                    {"devId": device_id, "type": int(module_type)},
-                    version=ver,
-                )
+                res = await self._client._call(api, payload, version=ver)
                 if res is not False:
                     return True
             except Exception as err:
