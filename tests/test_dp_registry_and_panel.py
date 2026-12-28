@@ -83,7 +83,7 @@ def test_manifest_structure_and_version():
 
     assert manifest["domain"] == "domolink_tuya_oem"
     assert manifest["name"] == "DomoLink Tuya OEM Multi-Brand"
-    assert manifest["version"].startswith("3.2.")
+    assert manifest["version"].startswith("3.")
     assert "@SocrateMobile" in manifest["codeowners"]
     assert "tuya-mobile>=1.2.0" in manifest["requirements"]
     assert any("tinytuya" in req for req in manifest["requirements"])
@@ -522,7 +522,7 @@ def test_platforms_include_number_and_select():
     assert "select" in const.PLATFORMS
     assert "lock" in const.PLATFORMS
     assert "button" in const.PLATFORMS
-    assert const.VERSION == "3.2.10"
+    assert const.VERSION == "3.3.0"
 
 
 def test_konyks_keypad_msp_classified_as_security_not_pet() -> None:

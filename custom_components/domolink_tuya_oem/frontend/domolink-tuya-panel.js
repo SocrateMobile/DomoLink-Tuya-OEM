@@ -588,6 +588,40 @@ class DomolinkTuyaPanel extends HTMLElement {
           flex-shrink: 0;
           transition: transform 0.2s ease, color 0.2s ease, background 0.2s ease;
         }
+        @keyframes tuyaFireHalo {
+          0%, 100% {
+            box-shadow: 0 0 6px rgba(239, 68, 68, 0.78), 0 0 14px rgba(249, 115, 22, 0.55), 0 0 22px rgba(251, 191, 36, 0.3);
+            transform: scale(1);
+          }
+          50% {
+            box-shadow: 0 0 10px rgba(239, 68, 68, 1), 0 0 22px rgba(249, 115, 22, 0.85), 0 0 32px rgba(251, 191, 36, 0.55);
+            transform: scale(1.05);
+          }
+        }
+        .badge-maj-fire {
+          background: linear-gradient(135deg, #dc2626, #ea580c);
+          color: #ffffff;
+          border: 1px solid #fca5a5;
+          padding: 2px 9px;
+          border-radius: 999px;
+          font-size: 10.5px;
+          font-weight: 800;
+          letter-spacing: 0.04em;
+          cursor: pointer;
+          white-space: nowrap;
+          animation: tuyaFireHalo 1.6s ease-in-out infinite;
+        }
+        .badge-maj-running {
+          background: linear-gradient(135deg, #ea580c, #f59e0b);
+          color: #ffffff;
+          border: 1px solid #fde68a;
+          padding: 2px 9px;
+          border-radius: 999px;
+          font-size: 10.5px;
+          font-weight: 800;
+          white-space: nowrap;
+          animation: tuyaFireHalo 1.1s ease-in-out infinite;
+        }
         .device-card:hover .card-chevron {
           color: #f0f6fc;
           background: rgba(59, 130, 246, 0.16);
@@ -1977,6 +2011,13 @@ class DomolinkTuyaPanel extends HTMLElement {
               <span class="brand-badge ${acctBadge.cls}" title="Compte : ${this._escapeHtml(dev.brand_name || acctBadge.label)}">${this._escapeHtml(acctBadge.label)}</span>
               <div class="status-dot ${dev.online ? "online" : "offline"}" title="${dev.online ? "En ligne" : "Hors ligne"}"></div>
               ${dev.lan_active ? `<span class="lan-badge" title="Mode LAN local actif via ${this._escapeHtml(dev.lan_method || 'LAN')} (${this._escapeHtml(dev.ip || '')})">⚡ LAN · ${this._escapeHtml(dev.ip || '')}</span>` : `<span class="cloud-badge" title="Connecté via Cloud Tuya">☁️ Cloud</span>`}
+              ${
+                dev.ota_in_progress
+                  ? `<span class="badge-maj-running" title="Mise à jour firmware en cours">⚡ MAJ en cours…</span>`
+                  : dev.ota_available
+                  ? `<button class="badge-maj-fire btn-trigger-ota" data-dev-id="${dev.id}" data-mod-type="${dev.ota_module_type || 0}" data-ver="${this._escapeHtml(dev.ota_target_version || "")}" data-cur="${this._escapeHtml(dev.ota_current_version || "")}" title="Mise à jour firmware disponible (${this._escapeHtml(dev.ota_current_version || "?")} → ${this._escapeHtml(dev.ota_target_version || "?")}) — cliquer pour lancer">🔥 MAJ${dev.ota_target_version ? ` ${this._escapeHtml(dev.ota_target_version)}` : ""}</button>`
+                  : ""
+              }
             </div>
             ${headerSummaryHtml}
           </div>
@@ -2803,9 +2844,14 @@ class DomolinkTuyaPanel extends HTMLElement {
           <div class="section-title" style="margin-bottom: 0;">
             <span>🛠️</span> Gestion & Personnalisation des Appareils
           </div>
-          <button class="btn-action" id="btn-scan-lan">
-            ${this._isScanning ? "📡 Scan en cours..." : "📡 Scanner le réseau local LAN"}
-          </button>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button class="btn-action" id="btn-check-ota">
+              ⬆️ Vérifier MAJ firmware
+            </button>
+            <button class="btn-action" id="btn-scan-lan">
+              ${this._isScanning ? "📡 Scan en cours..." : "📡 Scanner le réseau local LAN"}
+            </button>
+          </div>
         </div>
 
         <div style="overflow-x: auto;">
@@ -2995,10 +3041,28 @@ class DomolinkTuyaPanel extends HTMLElement {
       };
     }
 
-    // Scan LAN button
+    // Scan LAN & Check OTA buttons
     const btnScan = root.querySelector("#btn-scan-lan");
     if (btnScan) {
       btnScan.onclick = () => this._scanLan();
+    }
+    const btnCheckOta = root.querySelector("#btn-check-ota");
+    if (btnCheckOta) {
+      btnCheckOta.onclick = async () => {
+        this._showToast("🔍 Vérification des mises à jour firmware Tuya…");
+        try {
+          const res = await this._hass.callWS({ type: "domolink_tuya_oem/check_ota" });
+          await this._fetchDashboard(true);
+          const found = Number((res && res.updates_found) || 0);
+          this._showToast(
+            found > 0
+              ? `🔥 ${found} mise(s) à jour firmware disponible(s) !`
+              : `✅ Tous vos appareils (${(res && res.checked) || 0}) sont à jour.`
+          );
+        } catch (err) {
+          this._showToast(`Erreur vérif MAJ : ${(err && err.message) || err}`);
+        }
+      };
     }
 
     // Account sync and remove buttons
@@ -3027,6 +3091,35 @@ class DomolinkTuyaPanel extends HTMLElement {
 
   _bindDynamicControls() {
     const root = this.shadowRoot;
+
+    // OTA Firmware Update Fire Badge
+    root.querySelectorAll(".btn-trigger-ota").forEach((btn) => {
+      btn.onclick = async (ev) => {
+        ev.stopPropagation();
+        const devId = btn.dataset.devId;
+        const modType = Number(btn.dataset.modType || 0);
+        const targetVer = btn.dataset.ver || "";
+        const curVer = btn.dataset.cur || "";
+        const devices = (this._dashboardData && this._dashboardData.devices) || [];
+        const dev = devices.find((d) => d.id === devId);
+        const label = (dev && dev.name) || devId;
+        const ok = window.confirm(
+          `Lancer la mise à jour firmware${curVer || targetVer ? ` (${curVer || "?"} → ${targetVer || "?"})` : ""} sur « ${label} » ?`
+        );
+        if (!ok) return;
+        try {
+          await this._hass.callWS({
+            type: "domolink_tuya_oem/trigger_ota",
+            device_id: devId,
+            module_type: modType,
+          });
+          this._showToast(`🔥 Mise à jour firmware lancée sur ${label} !`);
+          await this._fetchDashboard(true);
+        } catch (err) {
+          this._showToast(`❌ Échec lancement MAJ : ${(err && err.message) || err}`);
+        }
+      };
+    });
 
     // Live Camera Stream Buttons
     root.querySelectorAll("[data-live-cam]").forEach((btn) => {

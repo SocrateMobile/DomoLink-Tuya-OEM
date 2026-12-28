@@ -32,6 +32,67 @@ def is_private_lan_ip(ip_str: str | None) -> bool:
         return False
 
 
+def _normalize_ota_modules(raw: Any) -> dict[str, Any]:
+    """Normalize Tuya Mobile/Cloud OTA response into a single device OTA summary."""
+    empty = {
+        "available": False,
+        "in_progress": False,
+        "current_version": None,
+        "target_version": None,
+        "module_type": 0,
+        "desc": "",
+    }
+    modules: list[dict[str, Any]] = []
+    if isinstance(raw, list):
+        modules = [m for m in raw if isinstance(m, dict)]
+    elif isinstance(raw, dict):
+        for key in ("result", "firmwares", "modules", "list"):
+            val = raw.get(key)
+            if isinstance(val, list):
+                modules = [m for m in val if isinstance(m, dict)]
+                break
+        if not modules and any(k in raw for k in ("upgradeStatus", "upgrade_status", "currentVersion", "current_version")):
+            modules = [raw]
+
+    best: dict[str, Any] | None = None
+    for m in modules:
+        raw_st = m.get("upgradeStatus") if m.get("upgradeStatus") is not None else m.get("upgrade_status")
+        try:
+            st = int(raw_st) if raw_st is not None else 0
+        except (TypeError, ValueError):
+            st = 0
+        cur_v = str(m.get("currentVersion") or m.get("current_version") or "").strip() or None
+        tgt_v = str(m.get("version") or m.get("targetVersion") or m.get("target_version") or "").strip() or None
+        try:
+            m_type = int(m.get("type") if m.get("type") is not None else (m.get("moduleType") or 0))
+        except (TypeError, ValueError):
+            m_type = 0
+        desc = str(m.get("desc") or m.get("description") or "").strip()
+
+        if st == 2:
+            return {
+                "available": True,
+                "in_progress": True,
+                "current_version": cur_v,
+                "target_version": tgt_v,
+                "module_type": m_type,
+                "desc": desc,
+            }
+        if st == 1 and best is None:
+            best = {
+                "available": True,
+                "in_progress": False,
+                "current_version": cur_v,
+                "target_version": tgt_v,
+                "module_type": m_type,
+                "desc": desc,
+            }
+        elif cur_v and empty["current_version"] is None:
+            empty["current_version"] = cur_v
+
+    return best or empty
+
+
 class TuyaOEMError(Exception):
     """Base exception for Tuya OEM client."""
 
@@ -291,6 +352,34 @@ class TuyaOEMClient:
                     return True
 
         _LOGGER.error("Failed to send command to device %s: %s", device_id, commands)
+        return False
+
+    async def get_device_ota(self, device_id: str) -> dict[str, Any]:
+        """Check OTA firmware availability via Tuya Cloud OpenAPI."""
+        for path in (
+            f"/v1.0/devices/{device_id}/ota",
+            f"/v1.0/iot-03/devices/{device_id}/ota",
+        ):
+            try:
+                res = await self.request("GET", path)
+                if res:
+                    return _normalize_ota_modules(res)
+            except Exception as err:
+                _LOGGER.debug("Cloud OTA check %s failed: %s", path, err)
+        return _normalize_ota_modules([])
+
+    async def trigger_device_ota(self, device_id: str, module_type: int = 0) -> bool:
+        """Trigger OTA firmware upgrade via Tuya Cloud OpenAPI."""
+        for path in (
+            f"/v1.0/devices/{device_id}/ota",
+            f"/v1.0/iot-03/devices/{device_id}/ota/upgrade",
+        ):
+            try:
+                res = await self.request("POST", path, data={"type": int(module_type)})
+                if res is not False:
+                    return True
+            except Exception as err:
+                _LOGGER.debug("Cloud OTA trigger %s failed: %s", path, err)
         return False
 
     async def get_camera_stream_url(self, device_id: str) -> str | None:
@@ -820,3 +909,41 @@ class TuyaOEMMobileClient:
             except Exception as e:
                 _LOGGER.debug("Snapshot API %s for camera %s returned: %s", api, device_id, e)
         return None
+
+    async def get_device_ota(self, device_id: str) -> dict[str, Any]:
+        """Check OTA firmware availability via Tuya Mobile OEM gateway."""
+        if not self._client:
+            await self.login()
+        for api, ver in (
+            ("tuya.m.device.ota.info.get", "2.0"),
+            ("tuya.m.device.ota.info.get", "1.0"),
+            ("thing.m.device.ota.info.get", "1.0"),
+        ):
+            try:
+                res = await self._client._call(api, {"devId": device_id}, version=ver)
+                if res:
+                    return _normalize_ota_modules(res)
+            except Exception as err:
+                _LOGGER.debug("Mobile OTA check %s (v%s) for %s: %s", api, ver, device_id, err)
+        return _normalize_ota_modules([])
+
+    async def trigger_device_ota(self, device_id: str, module_type: int = 0) -> bool:
+        """Trigger OTA firmware upgrade via Tuya Mobile OEM gateway."""
+        if not self._client:
+            await self.login()
+        for api, ver in (
+            ("tuya.m.device.ota.upgrade", "1.0"),
+            ("tuya.m.device.ota.upgrade.start", "1.0"),
+            ("thing.m.device.ota.upgrade", "1.0"),
+        ):
+            try:
+                res = await self._client._call(
+                    api,
+                    {"devId": device_id, "type": int(module_type)},
+                    version=ver,
+                )
+                if res is not False:
+                    return True
+            except Exception as err:
+                _LOGGER.debug("Mobile OTA trigger %s for %s: %s", api, device_id, err)
+        return False

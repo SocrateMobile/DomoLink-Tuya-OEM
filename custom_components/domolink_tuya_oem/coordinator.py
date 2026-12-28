@@ -1,6 +1,8 @@
 """DataUpdateCoordinator for DomoLink Tuya OEM."""
 from __future__ import annotations
 
+import time
+
 import asyncio
 from datetime import timedelta
 import logging
@@ -65,6 +67,8 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
         self.overrides: dict[str, Any] = domain_bucket["overrides_cache"]
         self._overrides_loaded = bool(domain_bucket["overrides_loaded"])
         self._overrides_lock: asyncio.Lock = domain_bucket["overrides_lock"]
+        self._ota_cache: dict[str, dict[str, Any]] = {}
+        self._last_ota_scan_ts: float = 0.0
         self.lan_resolver = LanResolver(self)
 
         if local_device:
@@ -107,6 +111,73 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
             await self.lan_resolver.async_resolve_missing_ips(force=True)
         except Exception as e:
             _LOGGER.debug("Auto bind LAN scan notice: %s", e)
+
+    def get_device_ota(self, device_id: str) -> dict[str, Any]:
+        """Return cached OTA firmware status for a device."""
+        return dict(
+            self._ota_cache.get(
+                device_id,
+                {
+                    "available": False,
+                    "in_progress": False,
+                    "current_version": None,
+                    "target_version": None,
+                    "module_type": 0,
+                    "desc": "",
+                },
+            )
+        )
+
+    async def async_check_ota(self, device_id: str | None = None) -> dict[str, dict[str, Any]]:
+        """Check OTA firmware updates for one device or all online devices."""
+        target_client = self.mobile_client or self.client
+        if target_client is None or not hasattr(target_client, "get_device_ota"):
+            return {}
+        dev_ids = (
+            [device_id]
+            if device_id
+            else [
+                did
+                for did, d in (self.data or {}).items()
+                if isinstance(d, dict) and d.get("online", True)
+            ]
+        )
+        results: dict[str, dict[str, Any]] = {}
+        for did in dev_ids:
+            try:
+                info = await target_client.get_device_ota(did)
+                self._ota_cache[did] = info
+                results[did] = info
+            except Exception as err:
+                _LOGGER.debug("OTA check skipped for %s: %s", did, err)
+        return results
+
+    async def async_trigger_ota(self, device_id: str, module_type: int | None = None) -> bool:
+        """Launch OTA firmware upgrade on a Tuya device (+ KeepActive synergy if installed)."""
+        target_client = self.mobile_client or self.client
+        if target_client is None or not hasattr(target_client, "trigger_device_ota"):
+            return False
+        cached = self.get_device_ota(device_id)
+        m_type = int(module_type) if module_type is not None else int(cached.get("module_type") or 0)
+        ok = await target_client.trigger_device_ota(device_id, module_type=m_type)
+        if ok:
+            cached["in_progress"] = True
+            self._ota_cache[device_id] = cached
+            # Synergy with DomoLink KeepActive if installed
+            try:
+                ka_data = (self.hass.data or {}).get("domolink_keep_active")
+                ota_mgr = ka_data.get("ota_manager") if isinstance(ka_data, dict) else None
+                if ota_mgr is not None and hasattr(ota_mgr, "async_start_ota"):
+                    await ota_mgr.async_start_ota(
+                        f"tuya_{device_id}",
+                        duration_minutes=20,
+                        ping_interval=10,
+                        ping_method="tuya_poll",
+                        auto_triggered=True,
+                    )
+            except Exception as err:
+                _LOGGER.debug("KeepActive synergy skipped for Tuya %s: %s", device_id, err)
+        return ok
 
     async def _async_ensure_overrides(self) -> None:
         """Load persistent user overrides from disk (shared across entries)."""
@@ -339,7 +410,7 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
                 self.devices = devices_map
                 self._maybe_reload_for_new_devices(devices_map)
 
-                # Background LAN resolution for any devices missing verified private IP
+                # Background LAN resolution & periodic OTA firmware scan (every 6h)
                 if self.hass:
                     has_missing_ips = any(
                         not d.get("ip") or not is_private_lan_ip(d.get("ip"))
@@ -347,6 +418,10 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
                     )
                     if has_missing_ips:
                         self.hass.async_create_task(self.lan_resolver.async_resolve_missing_ips())
+                    now_ts = time.monotonic()
+                    if (now_ts - self._last_ota_scan_ts) > 21600.0 and hasattr(self.hass, "async_create_task"):
+                        self._last_ota_scan_ts = now_ts
+                        self.hass.async_create_task(self.async_check_ota())
 
                 return devices_map
             except TuyaOEMAuthError as err:
@@ -404,7 +479,7 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
                 self.devices = devices_map
                 self._maybe_reload_for_new_devices(devices_map)
 
-                # Background LAN resolution for any devices missing verified private IP
+                # Background LAN resolution & periodic OTA firmware scan (every 6h)
                 if self.hass:
                     has_missing_ips = any(
                         not d.get("ip") or not is_private_lan_ip(d.get("ip"))
@@ -412,6 +487,10 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
                     )
                     if has_missing_ips:
                         self.hass.async_create_task(self.lan_resolver.async_resolve_missing_ips())
+                    now_ts = time.monotonic()
+                    if (now_ts - self._last_ota_scan_ts) > 21600.0 and hasattr(self.hass, "async_create_task"):
+                        self._last_ota_scan_ts = now_ts
+                        self.hass.async_create_task(self.async_check_ota())
 
                 return devices_map
             except TuyaOEMAuthError as err:

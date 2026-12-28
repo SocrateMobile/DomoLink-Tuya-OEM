@@ -27,6 +27,8 @@ def register_websocket_handlers(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_remove_account)
     websocket_api.async_register_command(hass, ws_scan_lan)
     websocket_api.async_register_command(hass, ws_refresh_all)
+    websocket_api.async_register_command(hass, ws_check_ota)
+    websocket_api.async_register_command(hass, ws_trigger_ota)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "domolink_tuya_oem/get_dashboard"})
@@ -106,6 +108,7 @@ async def ws_get_dashboard(
                 else ("••••" if raw_local_key else "")
             )
 
+            ota_info = coordinator.get_device_ota(dev_id) if hasattr(coordinator, "get_device_ota") else {}
             devices.append({
                 "id": dev_id,
                 "name": caps.get("name") or dev.get("name") or f"Appareil {dev_id[:6]}",
@@ -126,6 +129,12 @@ async def ws_get_dashboard(
                 "has_local_key": bool(raw_local_key),
                 "masked_local_key": masked_key,
                 "entry_id": entry_id,
+                "ota_available": bool(ota_info.get("available", False)),
+                "ota_in_progress": bool(ota_info.get("in_progress", False)),
+                "ota_current_version": ota_info.get("current_version"),
+                "ota_target_version": ota_info.get("target_version"),
+                "ota_module_type": int(ota_info.get("module_type") or 0),
+                "ota_desc": ota_info.get("desc") or "",
                 "light_caps": caps.get("light_caps") or {},
                 "camera_caps": caps.get("camera_caps") or {},
                 "pet_caps": caps.get("pet_caps") or {},
@@ -431,3 +440,61 @@ async def ws_refresh_all(
             await coord.async_refresh()
             refreshed += 1
     connection.send_result(msg["id"], {"success": True, "refreshed_count": refreshed})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "domolink_tuya_oem/check_ota",
+        vol.Optional("device_id"): cv.string,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_check_ota(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Check OTA firmware updates for one or all online Tuya devices."""
+    domain_data = hass.data.get(DOMAIN, {})
+    target_id = msg.get("device_id")
+    updates_found = 0
+    checked = 0
+    for data in domain_data.values():
+        if isinstance(data, dict) and "coordinator" in data:
+            coord: TuyaOEMDataCoordinator = data["coordinator"]
+            if target_id and target_id not in (coord.data or {}):
+                continue
+            res = await coord.async_check_ota(target_id)
+            checked += len(res)
+            updates_found += sum(1 for info in res.values() if info.get("available"))
+    connection.send_result(
+        msg["id"],
+        {"success": True, "checked": checked, "updates_found": updates_found},
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "domolink_tuya_oem/trigger_ota",
+        vol.Required("device_id"): cv.string,
+        vol.Optional("module_type"): vol.Coerce(int),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_trigger_ota(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Launch OTA firmware upgrade on a Tuya device."""
+    device_id = msg["device_id"]
+    domain_data = hass.data.get(DOMAIN, {})
+    for data in domain_data.values():
+        if isinstance(data, dict) and "coordinator" in data:
+            coord: TuyaOEMDataCoordinator = data["coordinator"]
+            if device_id in (coord.data or {}):
+                ok = await coord.async_trigger_ota(device_id, msg.get("module_type"))
+                if ok:
+                    connection.send_result(msg["id"], {"success": True})
+                else:
+                    connection.send_error(msg["id"], "ota_failed", "Échec du lancement de la mise à jour firmware")
+                return
+    connection.send_error(msg["id"], "device_not_found", f"Device {device_id} non trouvé")
