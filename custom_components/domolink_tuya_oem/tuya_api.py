@@ -42,17 +42,28 @@ def _normalize_ota_modules(raw: Any) -> dict[str, Any]:
         "module_type": 0,
         "desc": "",
     }
+    # Unwrap standard Tuya envelope {"result": ..., "success": true}
+    if isinstance(raw, dict) and "result" in raw and raw["result"] is not None:
+        raw = raw["result"]
+
     modules: list[dict[str, Any]] = []
     if isinstance(raw, list):
         modules = [m for m in raw if isinstance(m, dict)]
     elif isinstance(raw, dict):
-        for key in ("result", "firmwares", "modules", "list"):
+        for key in ("firmwares", "modules", "list", "upgradeList", "otaList"):
             val = raw.get(key)
             if isinstance(val, list):
                 modules = [m for m in val if isinstance(m, dict)]
                 break
-        if not modules and any(k in raw for k in ("upgradeStatus", "upgrade_status", "currentVersion", "current_version")):
-            modules = [raw]
+        if not modules:
+            ota_keys = ("upgradeStatus", "upgrade_status", "currentVersion", "current_version", "needUpgrade")
+            if any(k in raw for k in ota_keys):
+                modules = [raw]
+            else:
+                # Handle keyed dicts like {"wifi": {...}, "mcu": {...}, "ble": {...}}
+                for v in raw.values():
+                    if isinstance(v, dict) and any(k in v for k in (*ota_keys, "version")):
+                        modules.append(v)
 
     best: dict[str, Any] | None = None
     for m in modules:
@@ -914,53 +925,55 @@ class TuyaOEMMobileClient:
         return None
 
     async def get_device_ota(self, device_id: str) -> dict[str, Any]:
-        """Check OTA firmware availability via Tuya Mobile OEM gateway."""
+        """Check OTA firmware availability via Tuya Mobile OEM gateway (real APK ATOP endpoints)."""
         if not self._client:
             await self.login()
         gw_id = self._device_gw_map.get(device_id) or device_id
-        payload = {"devId": device_id, "gwId": gw_id}
         last_err = ""
-        for api, ver in (
-            ("tuya.m.device.upgrade.info.get", "1.0"),
-            ("thing.m.device.upgrade.info.get", "1.0"),
-            ("tuya.m.device.firm.info.get", "2.0"),
-            ("tuya.m.device.firm.info.get", "1.0"),
-            ("tuya.m.device.ota.get", "1.0"),
-            ("tuya.m.device.ota.info.get", "2.0"),
-            ("tuya.m.device.ota.info.get", "1.0"),
-            ("s.m.dev.ota.get", "1.0"),
-        ):
+        # Exact ATOP endpoints & versions verified from com.tuya.smart.apk
+        candidates: list[tuple[str, str, dict[str, Any]]] = [
+            ("m.thing.firmware.upgrade.info.get", "2.0", {"devId": device_id}),
+            ("m.thing.firmware.upgrade.info.get", "1.1", {"devId": device_id}),
+            ("thing.m.device.upgrade.info", "1.2", {"devId": device_id}),
+            ("s.m.upgrade.info", "2.0", {"gwId": gw_id, "devId": device_id}),
+            ("s.m.upgrade.info", "1.0", {"gwId": gw_id, "devId": device_id}),
+            ("m.thing.ota.firmware.info.get", "1.0", {"devId": device_id}),
+        ]
+        for api, ver, payload in candidates:
             try:
                 res = await self._client._call(api, payload, version=ver)
                 if isinstance(res, dict) and res.get("success") is False:
-                    last_err = f"{api}: {res.get('errorCode') or res.get('errorMsg')}"
+                    last_err = f"{api}@{ver}: {res.get('errorCode') or res.get('errorMsg')}"
                     continue
-                if res:
+                if res is not None:
                     parsed = _normalize_ota_modules(res)
                     parsed["api"] = f"{api}@{ver}"
                     if parsed.get("available") or parsed.get("current_version"):
                         return parsed
+                    # Successful call with empty/up-to-date response: no need to surface an earlier API error
+                    if isinstance(res, dict) and res.get("success") is True:
+                        return parsed
             except Exception as err:
-                last_err = f"{api}: {err}"
+                last_err = f"{api}@{ver}: {err}"
                 _LOGGER.debug("Mobile OTA check %s (v%s) for %s: %s", api, ver, device_id, err)
         empty = _normalize_ota_modules([])
         if last_err:
-            empty["desc"] = last_err[:120]
+            empty["desc"] = last_err[:160]
         return empty
 
     async def trigger_device_ota(self, device_id: str, module_type: int = 0) -> bool:
-        """Trigger OTA firmware upgrade via Tuya Mobile OEM gateway."""
+        """Trigger OTA firmware upgrade via Tuya Mobile OEM gateway (real APK ATOP endpoints)."""
         if not self._client:
             await self.login()
         gw_id = self._device_gw_map.get(device_id) or device_id
-        payload = {"devId": device_id, "gwId": gw_id, "type": int(module_type)}
-        for api, ver in (
-            ("tuya.m.device.upgrade.confirm", "1.0"),
-            ("tuya.m.device.upgrade.start", "1.0"),
-            ("tuya.m.device.ota.upgrade", "1.0"),
-            ("tuya.m.device.ota.upgrade.start", "1.0"),
-            ("thing.m.device.ota.upgrade", "1.0"),
-        ):
+        candidates: list[tuple[str, str, dict[str, Any]]] = [
+            ("thing.m.device.upgrade.confirm", "3.0", {"devId": device_id, "type": int(module_type)}),
+            ("m.thing.firmware.upgrade.confirm", "1.0", {"devId": device_id, "types": [int(module_type)]}),
+            ("m.thing.firmware.upgrade.confirm", "2.0", {"devIds": [device_id]}),
+            ("s.m.upgrade.confirm", "3.0", {"gwId": gw_id, "devId": device_id}),
+            ("s.m.upgrade.confirm", "1.0", {"gwId": gw_id, "devId": device_id}),
+        ]
+        for api, ver, payload in candidates:
             try:
                 res = await self._client._call(api, payload, version=ver)
                 if isinstance(res, dict) and res.get("success") is False:
@@ -968,5 +981,5 @@ class TuyaOEMMobileClient:
                 if res is not False:
                     return True
             except Exception as err:
-                _LOGGER.debug("Mobile OTA trigger %s for %s: %s", api, device_id, err)
+                _LOGGER.debug("Mobile OTA trigger %s (v%s) for %s: %s", api, ver, device_id, err)
         return False
