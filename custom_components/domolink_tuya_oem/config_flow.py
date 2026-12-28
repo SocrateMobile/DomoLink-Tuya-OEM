@@ -9,6 +9,7 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
+from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import (
@@ -142,7 +143,12 @@ class TuyaOEMConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             {
                 vol.Required(CONF_BRAND, default="smartlife"): vol.In(brand_options),
                 vol.Required(CONF_USERNAME): str,
-                vol.Required(CONF_PASSWORD): str,
+                vol.Required(CONF_PASSWORD): selector.TextSelector(
+                    selector.TextSelectorConfig(
+                        type=selector.TextSelectorType.PASSWORD,
+                        autocomplete="current-password",
+                    )
+                ),
                 vol.Optional(CONF_COUNTRY_CODE, default=DEFAULT_COUNTRY_CODE): str,
             }
         )
@@ -207,7 +213,9 @@ class TuyaOEMConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         schema_fields: dict[Any, Any] = {
             vol.Required(CONF_DEVICE_ID): vol.In(dev_options),
-            vol.Required(CONF_LOCAL_KEY): str,
+            vol.Required(CONF_LOCAL_KEY): selector.TextSelector(
+                selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+            ),
             vol.Required(CONF_DEVICE_NAME, default="Mon Appareil GiFi"): str,
             vol.Required(CONF_BRAND, default="thanks"): vol.In(brand_options),
         }
@@ -266,7 +274,9 @@ class TuyaOEMConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             {
                 vol.Required(CONF_DEVICE_ID): str,
                 vol.Required(CONF_IP_ADDRESS): str,
-                vol.Required(CONF_LOCAL_KEY): str,
+                vol.Required(CONF_LOCAL_KEY): selector.TextSelector(
+                    selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+                ),
                 vol.Optional(CONF_PROTOCOL_VERSION, default="3.3"): vol.In(["3.1", "3.3", "3.4", "3.5"]),
                 vol.Required(CONF_DEVICE_NAME, default="Mon Appareil Tuya"): str,
                 vol.Required(CONF_BRAND, default="smartlife"): vol.In(brand_options),
@@ -325,7 +335,9 @@ class TuyaOEMConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             {
                 vol.Required(CONF_BRAND, default="thanks"): vol.In(brand_options),
                 vol.Required(CONF_CLIENT_ID): str,
-                vol.Required(CONF_SECRET): str,
+                vol.Required(CONF_SECRET): selector.TextSelector(
+                    selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+                ),
                 vol.Optional(CONF_ENDPOINT, default=DEFAULT_ENDPOINT): vol.In(ENDPOINTS.values()),
             }
         )
@@ -367,6 +379,116 @@ class TuyaOEMConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     break
 
         return self.async_abort(reason="already_configured")
+
+    async def async_step_reauth(
+        self, entry_data: dict[str, Any]
+    ) -> FlowResult:
+        """Start re-authentication flow when Tuya credentials are rejected."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Ask for updated credentials (Mobile or Cloud) and validate them."""
+        reauth_entry = self._get_reauth_entry()
+        entry_data = dict(reauth_entry.data)
+        mode = entry_data.get(CONF_MODE, MODE_MOBILE)
+        brand = entry_data.get(CONF_BRAND, "smartlife")
+        profile = OEM_PROFILES.get(brand, {})
+        errors: dict[str, str] = {}
+
+        if user_input is not None:
+            session = async_get_clientsession(self.hass)
+            if mode == MODE_CLOUD:
+                client_id = user_input[CONF_CLIENT_ID].strip()
+                secret = user_input[CONF_SECRET].strip()
+                endpoint = entry_data.get(CONF_ENDPOINT, DEFAULT_ENDPOINT)
+                schema_name = entry_data.get(CONF_SCHEMA) or profile.get("schema", "thanksapp")
+                client = TuyaOEMClient(
+                    endpoint=endpoint,
+                    client_id=client_id,
+                    secret=secret,
+                    schema=schema_name,
+                    session=session,
+                )
+                try:
+                    await client.get_access_token()
+                except TuyaOEMAuthError:
+                    errors["base"] = "invalid_auth"
+                except TuyaOEMError:
+                    errors["base"] = "cannot_connect"
+                except Exception:
+                    errors["base"] = "unknown"
+                else:
+                    return self.async_update_reload_and_abort(
+                        reauth_entry,
+                        data_updates={
+                            CONF_CLIENT_ID: client_id,
+                            CONF_SECRET: secret,
+                        },
+                    )
+            else:
+                username = user_input[CONF_USERNAME].strip()
+                password = user_input[CONF_PASSWORD]
+                country_code = entry_data.get(CONF_COUNTRY_CODE, DEFAULT_COUNTRY_CODE)
+                client = TuyaOEMMobileClient(
+                    brand_key=brand,
+                    username=username,
+                    password=password,
+                    country_code=country_code,
+                    session=session,
+                )
+                try:
+                    login_res = await client.login()
+                except TuyaOEMBrandRestrictedError:
+                    errors["base"] = "brand_restricted"
+                except TuyaOEMAuthError:
+                    errors["base"] = "invalid_auth"
+                except TuyaOEMError:
+                    errors["base"] = "cannot_connect"
+                except Exception:
+                    errors["base"] = "unknown"
+                else:
+                    return self.async_update_reload_and_abort(
+                        reauth_entry,
+                        data_updates={
+                            CONF_USERNAME: username,
+                            CONF_PASSWORD: password,
+                            "uid": login_res.get("uid"),
+                        },
+                    )
+
+        if mode == MODE_CLOUD:
+            schema = vol.Schema(
+                {
+                    vol.Required(
+                        CONF_CLIENT_ID, default=str(entry_data.get(CONF_CLIENT_ID) or "")
+                    ): str,
+                    vol.Required(CONF_SECRET): selector.TextSelector(
+                        selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+                    ),
+                }
+            )
+        else:
+            schema = vol.Schema(
+                {
+                    vol.Required(
+                        CONF_USERNAME, default=str(entry_data.get(CONF_USERNAME) or "")
+                    ): str,
+                    vol.Required(CONF_PASSWORD): selector.TextSelector(
+                        selector.TextSelectorConfig(
+                            type=selector.TextSelectorType.PASSWORD,
+                            autocomplete="current-password",
+                        )
+                    ),
+                }
+            )
+
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=schema,
+            errors=errors,
+        )
 
     @staticmethod
     @callback

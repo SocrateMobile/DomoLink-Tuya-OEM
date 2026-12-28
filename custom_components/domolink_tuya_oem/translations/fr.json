@@ -49,6 +49,16 @@
           "secret": "Access Secret / Client Secret",
           "endpoint": "Région Cloud Tuya"
         }
+      },
+      "reauth_confirm": {
+        "title": "Ré-authentification DomoLink Tuya OEM",
+        "description": "Vos identifiants ont expiré ou ont été refusés. Veuillez saisir vos identifiants mis à jour.",
+        "data": {
+          "username": "Email / Numéro de téléphone",
+          "password": "Mot de passe",
+          "client_id": "Access ID / Client ID",
+          "secret": "Access Secret / Client Secret"
+        }
       }
     },
     "error": {
@@ -58,7 +68,8 @@
       "unknown": "Une erreur inattendue est survenue."
     },
     "abort": {
-      "already_configured": "Cet appareil ou compte est déjà configuré dans Home Assistant."
+      "already_configured": "Cet appareil ou compte est déjà configuré dans Home Assistant.",
+      "reauth_successful": "Ré-authentification réussie."
     }
   },
   "options": {

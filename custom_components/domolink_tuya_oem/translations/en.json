@@ -49,6 +49,16 @@
           "secret": "Access Secret / Client Secret",
           "endpoint": "Tuya Cloud Region"
         }
+      },
+      "reauth_confirm": {
+        "title": "Re-authenticate DomoLink Tuya OEM",
+        "description": "Your credentials expired or were rejected. Please enter your updated credentials.",
+        "data": {
+          "username": "Email / Phone Number",
+          "password": "Password",
+          "client_id": "Access ID / Client ID",
+          "secret": "Access Secret / Client Secret"
+        }
       }
     },
     "error": {
@@ -58,7 +68,8 @@
       "unknown": "An unexpected error occurred."
     },
     "abort": {
-      "already_configured": "This device or account is already configured in Home Assistant."
+      "already_configured": "This device or account is already configured in Home Assistant.",
+      "reauth_successful": "Re-authentication was successful."
     }
   },
   "options": {
