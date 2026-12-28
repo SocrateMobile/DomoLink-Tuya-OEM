@@ -25,8 +25,11 @@ class DomolinkTuyaPanel extends HTMLElement {
     this._expandedDps = new Set();
     this._expandedCards = new Set();
     this._refreshTimer = null;
+    this._refreshIntervalMs = 10000;
     this._isScanning = false;
     this._isAddingAccount = false;
+    this._otaModalDev = null;
+    this._otaInProgressIds = new Set();
   }
 
   set panel(panel) {
@@ -55,11 +58,12 @@ class DomolinkTuyaPanel extends HTMLElement {
     await this._fetchDashboard();
   }
 
-  _startPeriodicRefresh() {
+  _startPeriodicRefresh(intervalMs = 10000) {
     this._stopPeriodicRefresh();
+    this._refreshIntervalMs = intervalMs;
     this._refreshTimer = setInterval(() => {
       this._fetchDashboard(false);
-    }, 10000);
+    }, intervalMs);
   }
 
   _stopPeriodicRefresh() {
@@ -72,10 +76,53 @@ class DomolinkTuyaPanel extends HTMLElement {
   async _fetchDashboard(renderAfter = true) {
     if (!this._hass) return;
     try {
+      const prevDevs = new Map(((this._dashboardData && this._dashboardData.devices) || []).map((d) => [d.id, d]));
       const resp = await this._hass.callWS({ type: "domolink_tuya_oem/get_dashboard" });
       if (resp) {
+        const nextDevs = resp.devices || [];
+        let otaChanged = false;
+        let anyInProgress = false;
+        const nextInProg = new Set();
+
+        for (const d of nextDevs) {
+          const prev = prevDevs.get(d.id);
+          if (d.ota_in_progress) {
+            anyInProgress = true;
+            nextInProg.add(d.id);
+          }
+          if (
+            !prev ||
+            Boolean(prev.ota_in_progress) !== Boolean(d.ota_in_progress) ||
+            Boolean(prev.ota_available) !== Boolean(d.ota_available) ||
+            prev.ota_progress !== d.ota_progress ||
+            prev.ota_current_version !== d.ota_current_version ||
+            prev.ota_status !== d.ota_status
+          ) {
+            otaChanged = true;
+          }
+          if (this._otaInProgressIds.has(d.id) && !d.ota_in_progress) {
+            if (d.ota_status === "failed") {
+              this._showToast(`❌ Mise à jour échouée sur ${d.name || d.id}`, 5000);
+            } else {
+              this._showToast(
+                `✅ Mise à jour terminée sur ${d.name || d.id}${d.ota_current_version ? ` (FW ${d.ota_current_version})` : ""} !`,
+                5000
+              );
+            }
+          }
+        }
+        this._otaInProgressIds = nextInProg;
         this._dashboardData = resp;
-        if (renderAfter) this.render();
+
+        // Speed up polling to 4s while an OTA is running, back to 10s when idle
+        const desiredMs = anyInProgress ? 4000 : 10000;
+        if (this._refreshIntervalMs !== desiredMs && this._refreshTimer) {
+          this._startPeriodicRefresh(desiredMs);
+        }
+
+        if (renderAfter || (otaChanged && !this._otaModalDev)) {
+          this.render();
+        }
       }
     } catch (e) {
       console.error("[DomoLink-Tuya] Failed to fetch dashboard data:", e);
@@ -621,6 +668,208 @@ class DomolinkTuyaPanel extends HTMLElement {
           font-weight: 800;
           white-space: nowrap;
           animation: tuyaFireHalo 1.1s ease-in-out infinite;
+        }
+        .fw-badge {
+          font-size: 10px;
+          font-weight: 600;
+          font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+          padding: 2px 6px;
+          border-radius: 6px;
+          background: rgba(148, 163, 184, 0.12);
+          color: #cbd5e1;
+          border: 1px solid rgba(148, 163, 184, 0.22);
+          white-space: nowrap;
+        }
+        .ota-progress-wrap {
+          margin-top: 8px;
+          padding: 8px 10px;
+          border-radius: 10px;
+          background: rgba(234, 88, 12, 0.12);
+          border: 1px solid rgba(249, 115, 22, 0.35);
+          display: flex;
+          flex-direction: column;
+          gap: 5px;
+        }
+        .ota-progress-meta {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          font-size: 11px;
+          font-weight: 700;
+          color: #fed7aa;
+        }
+        .ota-progress-bar {
+          width: 100%;
+          height: 6px;
+          border-radius: 999px;
+          background: rgba(15, 23, 42, 0.65);
+          overflow: hidden;
+          position: relative;
+        }
+        @keyframes otaIndeterminate {
+          0% { transform: translateX(-60%); }
+          100% { transform: translateX(220%); }
+        }
+        .ota-progress-fill {
+          height: 100%;
+          border-radius: 999px;
+          background: linear-gradient(90deg, #dc2626, #f97316, #fbbf24);
+          transition: width 0.45s ease;
+        }
+        .ota-progress-fill.indeterminate {
+          width: 40%;
+          animation: otaIndeterminate 1.4s ease-in-out infinite;
+        }
+        .ota-modal-overlay {
+          position: fixed;
+          inset: 0;
+          z-index: 9999;
+          background: rgba(2, 6, 23, 0.72);
+          backdrop-filter: blur(10px);
+          -webkit-backdrop-filter: blur(10px);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 20px;
+          animation: fadeInModal 0.18s ease-out;
+        }
+        @keyframes fadeInModal {
+          from { opacity: 0; }
+          to { opacity: 1; }
+        }
+        .ota-modal-card {
+          width: 100%;
+          max-width: 440px;
+          background: linear-gradient(160deg, rgba(15, 23, 42, 0.96), rgba(30, 41, 59, 0.94));
+          border: 1px solid rgba(249, 115, 22, 0.45);
+          box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65), 0 0 36px rgba(239, 68, 68, 0.22);
+          border-radius: 20px;
+          padding: 22px 24px;
+          color: #f8fafc;
+          display: flex;
+          flex-direction: column;
+          gap: 16px;
+        }
+        .ota-modal-head {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+        }
+        .ota-modal-title-wrap {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          min-width: 0;
+        }
+        .ota-modal-icon {
+          width: 44px;
+          height: 44px;
+          border-radius: 12px;
+          background: linear-gradient(135deg, rgba(220, 38, 38, 0.25), rgba(249, 115, 22, 0.25));
+          border: 1px solid rgba(251, 146, 60, 0.5);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 22px;
+          overflow: hidden;
+          flex-shrink: 0;
+        }
+        .ota-modal-icon img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+        }
+        .ota-modal-close {
+          background: rgba(255, 255, 255, 0.06);
+          border: 1px solid rgba(255, 255, 255, 0.12);
+          color: #94a3b8;
+          width: 30px;
+          height: 30px;
+          border-radius: 9px;
+          cursor: pointer;
+          font-size: 14px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+        .ota-modal-close:hover {
+          background: rgba(255, 255, 255, 0.14);
+          color: #fff;
+        }
+        .ota-version-pill {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 12px;
+          padding: 12px 14px;
+          border-radius: 12px;
+          background: rgba(15, 23, 42, 0.65);
+          border: 1px solid rgba(148, 163, 184, 0.2);
+          font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+          font-size: 13px;
+          font-weight: 700;
+        }
+        .ota-ver-old { color: #94a3b8; }
+        .ota-ver-arrow { color: #fb923c; font-size: 16px; }
+        .ota-ver-new {
+          color: #fef08a;
+          background: rgba(234, 88, 12, 0.25);
+          padding: 3px 9px;
+          border-radius: 8px;
+          border: 1px solid rgba(251, 146, 60, 0.45);
+        }
+        .ota-modal-desc {
+          font-size: 12.5px;
+          line-height: 1.5;
+          color: #cbd5e1;
+          background: rgba(255, 255, 255, 0.04);
+          border-radius: 10px;
+          padding: 10px 12px;
+          max-height: 110px;
+          overflow-y: auto;
+        }
+        .ota-modal-warn {
+          font-size: 12px;
+          line-height: 1.45;
+          color: #fde68a;
+          background: rgba(245, 158, 11, 0.12);
+          border: 1px solid rgba(245, 158, 11, 0.3);
+          border-radius: 10px;
+          padding: 10px 12px;
+        }
+        .ota-modal-actions {
+          display: flex;
+          justify-content: flex-end;
+          gap: 10px;
+          margin-top: 2px;
+        }
+        .ota-btn-cancel {
+          padding: 9px 16px;
+          border-radius: 10px;
+          border: 1px solid rgba(148, 163, 184, 0.28);
+          background: rgba(255, 255, 255, 0.06);
+          color: #e2e8f0;
+          font-weight: 600;
+          font-size: 13px;
+          cursor: pointer;
+        }
+        .ota-btn-cancel:hover {
+          background: rgba(255, 255, 255, 0.12);
+        }
+        .ota-btn-launch {
+          padding: 9px 18px;
+          border-radius: 10px;
+          border: 1px solid #fca5a5;
+          background: linear-gradient(135deg, #dc2626, #ea580c);
+          color: #ffffff;
+          font-weight: 800;
+          font-size: 13px;
+          cursor: pointer;
+          box-shadow: 0 0 18px rgba(239, 68, 68, 0.45);
+        }
+        .ota-btn-launch:hover {
+          filter: brightness(1.08);
         }
         .device-card:hover .card-chevron {
           color: #f0f6fc;
@@ -1370,9 +1619,47 @@ class DomolinkTuyaPanel extends HTMLElement {
 
       <!-- Tab Content Area -->
       ${this._activeTab === "devices" ? this._renderDevicesTab(devices) : this._renderSettingsTab(accounts, profiles)}
+      ${this._otaModalDev ? this._renderOtaModal(this._otaModalDev) : ""}
     `;
 
     this._bindEvents();
+  }
+
+  _renderOtaModal(dev) {
+    const curVer = dev.ota_current_version || "Actuelle";
+    const tgtVer = dev.ota_target_version || "Nouvelle version";
+    const desc = (dev.ota_desc || "").trim();
+    return `
+      <div class="ota-modal-overlay" id="ota-modal-overlay">
+        <div class="ota-modal-card" role="dialog" aria-modal="true" aria-label="Mise à jour firmware">
+          <div class="ota-modal-head">
+            <div class="ota-modal-title-wrap">
+              <div class="ota-modal-icon">
+                ${dev.icon_url ? `<img src="${this._escapeHtml(dev.icon_url)}" alt="" />` : "🔥"}
+              </div>
+              <div style="min-width:0;">
+                <div style="font-size:15px;font-weight:800;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Mise à jour Firmware</div>
+                <div style="font-size:12px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this._escapeHtml(dev.name || dev.id)}${dev.brand_name ? ` · ${this._escapeHtml(dev.brand_name)}` : ""}</div>
+              </div>
+            </div>
+            <button class="ota-modal-close" id="ota-modal-close" title="Fermer">✕</button>
+          </div>
+          <div class="ota-version-pill">
+            <span class="ota-ver-old">FW ${this._escapeHtml(curVer)}</span>
+            <span class="ota-ver-arrow">➜</span>
+            <span class="ota-ver-new">FW ${this._escapeHtml(tgtVer)}</span>
+          </div>
+          ${desc ? `<div class="ota-modal-desc">${this._escapeHtml(desc)}</div>` : ""}
+          <div class="ota-modal-warn">
+            ⚠️ Ne débranchez pas l'appareil pendant l'installation. L'avancement s'affichera en temps réel directement sur la tuile.
+          </div>
+          <div class="ota-modal-actions">
+            <button class="ota-btn-cancel" id="ota-modal-cancel">Annuler</button>
+            <button class="ota-btn-launch" id="ota-modal-confirm">🔥 Lancer la mise à jour</button>
+          </div>
+        </div>
+      </div>
+    `;
   }
 
   _filterDevices(devices) {
@@ -2017,14 +2304,34 @@ class DomolinkTuyaPanel extends HTMLElement {
               <span class="brand-badge ${acctBadge.cls}" title="Compte : ${this._escapeHtml(dev.brand_name || acctBadge.label)}">${this._escapeHtml(acctBadge.label)}</span>
               <div class="status-dot ${dev.online ? "online" : "offline"}" title="${dev.online ? "En ligne" : "Hors ligne"}"></div>
               ${dev.lan_active ? `<span class="lan-badge" title="Mode LAN local actif via ${this._escapeHtml(dev.lan_method || 'LAN')} (${this._escapeHtml(dev.ip || '')})">⚡ LAN · ${this._escapeHtml(dev.ip || '')}</span>` : `<span class="cloud-badge" title="Connecté via Cloud Tuya">☁️ Cloud</span>`}
+              ${dev.ota_current_version ? `<span class="fw-badge" title="Version firmware installée : ${this._escapeHtml(dev.ota_current_version)}">FW ${this._escapeHtml(dev.ota_current_version)}</span>` : ""}
               ${
                 dev.ota_in_progress
-                  ? `<span class="badge-maj-running" title="Mise à jour firmware en cours">⚡ MAJ en cours…</span>`
+                  ? `<span class="badge-maj-running" title="Mise à jour firmware en cours">${Number.isFinite(dev.ota_progress) && dev.ota_progress !== null && dev.ota_progress > 0 ? `🔥 MAJ ${dev.ota_progress}%` : "🔥 MAJ en cours…"}</span>`
                   : dev.ota_available
                   ? `<button class="badge-maj-fire btn-trigger-ota" data-dev-id="${dev.id}" data-mod-type="${dev.ota_module_type || 0}" data-ver="${this._escapeHtml(dev.ota_target_version || "")}" data-cur="${this._escapeHtml(dev.ota_current_version || "")}" title="Mise à jour firmware disponible (${this._escapeHtml(dev.ota_current_version || "?")} → ${this._escapeHtml(dev.ota_target_version || "?")}) — cliquer pour lancer">🔥 MAJ${dev.ota_target_version ? ` ${this._escapeHtml(dev.ota_target_version)}` : ""}</button>`
                   : ""
               }
             </div>
+            ${
+              dev.ota_in_progress
+                ? `
+                  <div class="ota-progress-wrap">
+                    <div class="ota-progress-meta">
+                      <span>⚡ Installation firmware${dev.ota_target_version ? ` → ${this._escapeHtml(dev.ota_target_version)}` : ""}…</span>
+                      <span>${Number.isFinite(dev.ota_progress) && dev.ota_progress !== null && dev.ota_progress > 0 ? `${dev.ota_progress}%` : "En cours"}</span>
+                    </div>
+                    <div class="ota-progress-bar">
+                      ${
+                        Number.isFinite(dev.ota_progress) && dev.ota_progress !== null && dev.ota_progress > 0
+                          ? `<div class="ota-progress-fill" style="width:${Math.min(100, Math.max(4, dev.ota_progress))}%"></div>`
+                          : `<div class="ota-progress-fill indeterminate"></div>`
+                      }
+                    </div>
+                  </div>
+                `
+                : ""
+            }
             ${headerSummaryHtml}
           </div>
           <div class="card-chevron" title="${isCardExpanded ? "Replier" : "Déplier"}">▾</div>
@@ -3102,34 +3409,59 @@ class DomolinkTuyaPanel extends HTMLElement {
   _bindDynamicControls() {
     const root = this.shadowRoot;
 
-    // OTA Firmware Update Fire Badge
+    // OTA Firmware Update Fire Badge -> Open Glassmorphism Confirmation Modal
     root.querySelectorAll(".btn-trigger-ota").forEach((btn) => {
-      btn.onclick = async (ev) => {
+      btn.onclick = (ev) => {
         ev.stopPropagation();
         const devId = btn.dataset.devId;
-        const modType = Number(btn.dataset.modType || 0);
-        const targetVer = btn.dataset.ver || "";
-        const curVer = btn.dataset.cur || "";
         const devices = (this._dashboardData && this._dashboardData.devices) || [];
         const dev = devices.find((d) => d.id === devId);
-        const label = (dev && dev.name) || devId;
-        const ok = window.confirm(
-          `Lancer la mise à jour firmware${curVer || targetVer ? ` (${curVer || "?"} → ${targetVer || "?"})` : ""} sur « ${label} » ?`
-        );
-        if (!ok) return;
-        try {
-          await this._hass.callWS({
-            type: "domolink_tuya_oem/trigger_ota",
-            device_id: devId,
-            module_type: modType,
-          });
-          this._showToast(`🔥 Mise à jour firmware lancée sur ${label} !`);
-          await this._fetchDashboard(true);
-        } catch (err) {
-          this._showToast(`❌ Échec lancement MAJ : ${(err && err.message) || err}`);
-        }
+        if (!dev) return;
+        this._otaModalDev = dev;
+        this.render();
       };
     });
+
+    // OTA Confirmation Modal bindings
+    const otaOverlay = root.querySelector("#ota-modal-overlay");
+    if (otaOverlay && this._otaModalDev) {
+      const closeModal = () => {
+        this._otaModalDev = null;
+        this.render();
+      };
+      otaOverlay.onclick = (ev) => {
+        if (ev.target === otaOverlay) closeModal();
+      };
+      const btnClose = root.querySelector("#ota-modal-close");
+      const btnCancel = root.querySelector("#ota-modal-cancel");
+      const btnConfirm = root.querySelector("#ota-modal-confirm");
+      if (btnClose) btnClose.onclick = closeModal;
+      if (btnCancel) btnCancel.onclick = closeModal;
+      if (btnConfirm) {
+        btnConfirm.onclick = async () => {
+          const targetDev = this._otaModalDev;
+          if (!targetDev) return;
+          btnConfirm.disabled = true;
+          btnConfirm.textContent = "⏳ Lancement…";
+          try {
+            await this._hass.callWS({
+              type: "domolink_tuya_oem/trigger_ota",
+              device_id: targetDev.id,
+              module_type: Number(targetDev.ota_module_type || 0),
+            });
+            this._otaModalDev = null;
+            this._otaInProgressIds.add(targetDev.id);
+            this._showToast(`🔥 Mise à jour firmware lancée sur ${targetDev.name || targetDev.id} !`);
+            this._startPeriodicRefresh(4000);
+            await this._fetchDashboard(true);
+          } catch (err) {
+            btnConfirm.disabled = false;
+            btnConfirm.textContent = "🔥 Lancer la mise à jour";
+            this._showToast(`❌ Échec lancement MAJ : ${(err && err.message) || err}`);
+          }
+        };
+      }
+    }
 
     // Live Camera Stream Buttons
     root.querySelectorAll("[data-live-cam]").forEach((btn) => {
@@ -3337,6 +3669,8 @@ class DomolinkTuyaPanel extends HTMLElement {
         current_version: dev.ota_current_version || null,
         target_version: dev.ota_target_version || null,
         module_type: dev.ota_module_type ?? 0,
+        progress: dev.ota_progress ?? null,
+        status: dev.ota_status || "",
         desc: dev.ota_desc || "",
       },
       caps: {

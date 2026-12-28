@@ -69,6 +69,7 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
         self._overrides_lock: asyncio.Lock = domain_bucket["overrides_lock"]
         self._ota_cache: dict[str, dict[str, Any]] = {}
         self._last_ota_scan_ts: float = 0.0
+        self._ota_watch_tasks: dict[str, asyncio.Task[Any]] = {}
         self.lan_resolver = LanResolver(self)
 
         if local_device:
@@ -123,6 +124,8 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
                     "current_version": None,
                     "target_version": None,
                     "module_type": 0,
+                    "progress": None,
+                    "status": "",
                     "desc": "",
                 },
             )
@@ -146,23 +149,135 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
         for did in dev_ids:
             try:
                 info = await target_client.get_device_ota(did)
+                prev = self._ota_cache.get(did) or {}
+                # Preserve live progress if an active watch task is running and API still says in_progress
+                if info.get("in_progress") and info.get("progress") is None and prev.get("progress") is not None:
+                    info["progress"] = prev["progress"]
                 self._ota_cache[did] = info
                 results[did] = info
             except Exception as err:
                 _LOGGER.debug("OTA check skipped for %s: %s", did, err)
         return results
 
+    async def _async_watch_ota_progress(
+        self,
+        device_id: str,
+        module_type: int,
+        target_version: str | None,
+    ) -> None:
+        """Poll live OTA progress every 5s until completion/failure (max 10 min)."""
+        target_client = self.mobile_client or self.client
+        if target_client is None:
+            return
+        start_ts = time.monotonic()
+        try:
+            for step in range(120):
+                await asyncio.sleep(5.0)
+                elapsed = time.monotonic() - start_ts
+                cur_cache = self.get_device_ota(device_id)
+
+                # 1. Query live percentage & status code
+                if hasattr(target_client, "get_device_ota_progress"):
+                    prog_info = await target_client.get_device_ota_progress(device_id, module_type=module_type)
+                    st_code = prog_info.get("status_code")
+                    pct = prog_info.get("progress")
+                    if pct is not None:
+                        cur_cache["progress"] = pct
+                    if st_code == 2:
+                        cur_cache["in_progress"] = True
+                        cur_cache["status"] = "upgrading"
+                        self._ota_cache[device_id] = cur_cache
+                    elif st_code == 3:
+                        # Completed! Refresh final firmware version from OTA info
+                        final_info = await target_client.get_device_ota(device_id)
+                        final_info["in_progress"] = False
+                        final_info["available"] = False
+                        final_info["progress"] = 100
+                        final_info["status"] = "completed"
+                        if not final_info.get("current_version") and target_version:
+                            final_info["current_version"] = target_version
+                        self._ota_cache[device_id] = final_info
+                        _LOGGER.info("OTA terminé avec succès sur %s (FW %s)", device_id, final_info.get("current_version"))
+                        return
+                    elif st_code in (4, 7):
+                        cur_cache["in_progress"] = False
+                        cur_cache["status"] = "failed"
+                        if prog_info.get("error_msg"):
+                            cur_cache["desc"] = prog_info["error_msg"]
+                        self._ota_cache[device_id] = cur_cache
+                        _LOGGER.warning("OTA échoué sur %s (code %s)", device_id, st_code)
+                        return
+
+                # 2. Every 10s (or after 15s) cross-check via get_device_ota to catch silent completion
+                if step % 2 == 1 or elapsed >= 20.0:
+                    try:
+                        fresh = await target_client.get_device_ota(device_id)
+                        if fresh.get("in_progress"):
+                            if fresh.get("progress") is None and cur_cache.get("progress") is not None:
+                                fresh["progress"] = cur_cache["progress"]
+                            self._ota_cache[device_id] = fresh
+                        elif elapsed >= 15.0:
+                            # Device is no longer reporting status=2 (upgrading)
+                            new_ver = fresh.get("current_version")
+                            if (not fresh.get("available")) or (target_version and new_ver == target_version):
+                                fresh["in_progress"] = False
+                                fresh["available"] = False
+                                fresh["progress"] = 100
+                                fresh["status"] = "completed"
+                                if not fresh.get("current_version") and target_version:
+                                    fresh["current_version"] = target_version
+                                self._ota_cache[device_id] = fresh
+                                _LOGGER.info("OTA confirmé terminé sur %s (FW %s)", device_id, fresh.get("current_version"))
+                                return
+                            # Still available & not upgrading after 45s -> failed/aborted silently
+                            if elapsed >= 45.0:
+                                fresh["in_progress"] = False
+                                fresh["status"] = "available"
+                                self._ota_cache[device_id] = fresh
+                                return
+                    except Exception as err:
+                        _LOGGER.debug("OTA watch cross-check error for %s: %s", device_id, err)
+
+                # Smooth fallback indicator if API doesn't expose percentage yet
+                if cur_cache.get("in_progress") and cur_cache.get("progress") is None:
+                    self._ota_cache[device_id] = cur_cache
+
+            # Timeout safety (10 min): never leave stuck on in_progress forever
+            final_info = await target_client.get_device_ota(device_id)
+            if not final_info.get("in_progress"):
+                self._ota_cache[device_id] = final_info
+            else:
+                final_info["in_progress"] = False
+                self._ota_cache[device_id] = final_info
+        except asyncio.CancelledError:
+            raise
+        except Exception as err:
+            _LOGGER.debug("OTA watch loop ended for %s: %s", device_id, err)
+        finally:
+            self._ota_watch_tasks.pop(device_id, None)
+
     async def async_trigger_ota(self, device_id: str, module_type: int | None = None) -> bool:
-        """Launch OTA firmware upgrade on a Tuya device (+ KeepActive synergy if installed)."""
+        """Launch OTA firmware upgrade on a Tuya device (+ live progress watch + KeepActive synergy)."""
         target_client = self.mobile_client or self.client
         if target_client is None or not hasattr(target_client, "trigger_device_ota"):
             return False
         cached = self.get_device_ota(device_id)
         m_type = int(module_type) if module_type is not None else int(cached.get("module_type") or 0)
+        target_ver = cached.get("target_version")
         ok = await target_client.trigger_device_ota(device_id, module_type=m_type)
         if ok:
             cached["in_progress"] = True
+            cached["progress"] = 0
+            cached["status"] = "starting"
             self._ota_cache[device_id] = cached
+            # Start background progress watcher (auto-detects % and completion)
+            prev_task = self._ota_watch_tasks.pop(device_id, None)
+            if prev_task and not prev_task.done():
+                prev_task.cancel()
+            if hasattr(self.hass, "async_create_task"):
+                self._ota_watch_tasks[device_id] = self.hass.async_create_task(
+                    self._async_watch_ota_progress(device_id, m_type, target_ver)
+                )
             # Synergy with DomoLink KeepActive if installed
             try:
                 ka_data = (self.hass.data or {}).get("domolink_keep_active")

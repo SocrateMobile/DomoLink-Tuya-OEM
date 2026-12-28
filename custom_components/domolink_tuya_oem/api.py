@@ -134,6 +134,8 @@ async def ws_get_dashboard(
                 "ota_current_version": ota_info.get("current_version"),
                 "ota_target_version": ota_info.get("target_version"),
                 "ota_module_type": int(ota_info.get("module_type") or 0),
+                "ota_progress": ota_info.get("progress"),
+                "ota_status": ota_info.get("status") or "",
                 "ota_desc": ota_info.get("desc") or "",
                 "light_caps": caps.get("light_caps") or {},
                 "camera_caps": caps.get("camera_caps") or {},

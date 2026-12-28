@@ -40,6 +40,8 @@ def _normalize_ota_modules(raw: Any) -> dict[str, Any]:
         "current_version": None,
         "target_version": None,
         "module_type": 0,
+        "progress": None,
+        "status": "",
         "desc": "",
     }
     # Unwrap standard Tuya envelope {"result": ..., "success": true}
@@ -83,6 +85,12 @@ def _normalize_ota_modules(raw: Any) -> dict[str, Any]:
             m_type = 0
         desc = str(m.get("desc") or m.get("description") or "").strip()
 
+        raw_prog = m.get("progress") if m.get("progress") is not None else m.get("upgradeProgress")
+        try:
+            prog = max(0, min(100, int(raw_prog))) if raw_prog is not None else None
+        except (TypeError, ValueError):
+            prog = None
+
         if st == 2:
             return {
                 "available": True,
@@ -90,6 +98,8 @@ def _normalize_ota_modules(raw: Any) -> dict[str, Any]:
                 "current_version": cur_v,
                 "target_version": tgt_v,
                 "module_type": m_type,
+                "progress": prog,
+                "status": "upgrading",
                 "desc": desc,
             }
         if st == 1 and best is None:
@@ -99,6 +109,8 @@ def _normalize_ota_modules(raw: Any) -> dict[str, Any]:
                 "current_version": cur_v,
                 "target_version": tgt_v,
                 "module_type": m_type,
+                "progress": None,
+                "status": "available",
                 "desc": desc,
             }
         elif cur_v and empty["current_version"] is None:
@@ -381,6 +393,45 @@ class TuyaOEMClient:
             except Exception as err:
                 _LOGGER.debug("Cloud OTA check %s failed: %s", path, err)
         return _normalize_ota_modules([])
+
+    async def get_device_ota_progress(self, device_id: str, module_type: int = 0) -> dict[str, Any]:
+        """Query live OTA upgrade progress via thing.m.device.upgrade.process.info (v1.1)."""
+        if not self._client:
+            await self.login()
+        try:
+            res = await self._client._call(
+                "thing.m.device.upgrade.process.info",
+                {"devId": device_id, "type": int(module_type)},
+                version="1.1",
+            )
+            if isinstance(res, dict) and res.get("success") is False:
+                return {}
+            data = res.get("result") if isinstance(res, dict) and isinstance(res.get("result"), dict) else (res if isinstance(res, dict) else {})
+            if not isinstance(data, dict):
+                return {}
+            raw_st = data.get("status") if data.get("status") is not None else data.get("upgradeStatus")
+            try:
+                st = int(raw_st) if raw_st is not None else None
+            except (TypeError, ValueError):
+                st = None
+            raw_prog = (
+                data.get("progress")
+                if data.get("progress") is not None
+                else (
+                    data.get("upgradeProgress")
+                    if data.get("upgradeProgress") is not None
+                    else data.get("percent")
+                )
+            )
+            try:
+                prog = max(0, min(100, int(raw_prog))) if raw_prog is not None else None
+            except (TypeError, ValueError):
+                prog = None
+            err_msg = str(data.get("errorMsg") or data.get("statusText") or "").strip()
+            return {"status_code": st, "progress": prog, "error_msg": err_msg}
+        except Exception as err:
+            _LOGGER.debug("Mobile OTA progress check for %s: %s", device_id, err)
+            return {}
 
     async def trigger_device_ota(self, device_id: str, module_type: int = 0) -> bool:
         """Trigger OTA firmware upgrade via Tuya Cloud OpenAPI."""
@@ -960,6 +1011,45 @@ class TuyaOEMMobileClient:
         if last_err:
             empty["desc"] = last_err[:160]
         return empty
+
+    async def get_device_ota_progress(self, device_id: str, module_type: int = 0) -> dict[str, Any]:
+        """Query live OTA upgrade progress via thing.m.device.upgrade.process.info (v1.1)."""
+        if not self._client:
+            await self.login()
+        try:
+            res = await self._client._call(
+                "thing.m.device.upgrade.process.info",
+                {"devId": device_id, "type": int(module_type)},
+                version="1.1",
+            )
+            if isinstance(res, dict) and res.get("success") is False:
+                return {}
+            data = res.get("result") if isinstance(res, dict) and isinstance(res.get("result"), dict) else (res if isinstance(res, dict) else {})
+            if not isinstance(data, dict):
+                return {}
+            raw_st = data.get("status") if data.get("status") is not None else data.get("upgradeStatus")
+            try:
+                st = int(raw_st) if raw_st is not None else None
+            except (TypeError, ValueError):
+                st = None
+            raw_prog = (
+                data.get("progress")
+                if data.get("progress") is not None
+                else (
+                    data.get("upgradeProgress")
+                    if data.get("upgradeProgress") is not None
+                    else data.get("percent")
+                )
+            )
+            try:
+                prog = max(0, min(100, int(raw_prog))) if raw_prog is not None else None
+            except (TypeError, ValueError):
+                prog = None
+            err_msg = str(data.get("errorMsg") or data.get("statusText") or "").strip()
+            return {"status_code": st, "progress": prog, "error_msg": err_msg}
+        except Exception as err:
+            _LOGGER.debug("Mobile OTA progress check for %s: %s", device_id, err)
+            return {}
 
     async def trigger_device_ota(self, device_id: str, module_type: int = 0) -> bool:
         """Trigger OTA firmware upgrade via Tuya Mobile OEM gateway (real APK ATOP endpoints)."""
