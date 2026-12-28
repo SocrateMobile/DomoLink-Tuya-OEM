@@ -1533,8 +1533,9 @@ class DomolinkTuyaPanel extends HTMLElement {
       high: "Élevée", middle: "Moyenne", mid: "Moyenne", medium: "Moyenne", low: "Faible",
       normal: "Normal", alarm: "Alerte", open: "Ouvert", close: "Fermé", stop: "Stop",
       on: "Actif", off: "Inactif", auto: "Auto", manual: "Manuel", eco: "Éco",
-      comfort: "Confort", anti_frost: "Hors-gel", frost: "Hors-gel", heat: "Chaud",
-      cool: "Froid", cold: "Froid", dry: "Déshumid.", fan: "Ventil.", sleep: "Nuit",
+      comfort: "Confort", comfortable1: "Confort -1°C", comfortable2: "Confort -2°C",
+      hot: "Confort", anti_frost: "Hors-gel", frost: "Hors-gel", heat: "Chaud",
+      cool: "Froid", cold: "Hors-gel", dry: "Déshumid.", fan: "Ventil.", sleep: "Nuit",
       turbo: "Turbo", strong: "Fort", white: "Blanc", colour: "Couleur", color: "Couleur",
       scene: "Scène", music: "Musique", smart: "Smart", fresh: "Frais",
     };

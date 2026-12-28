@@ -522,7 +522,7 @@ def test_platforms_include_number_and_select():
     assert "select" in const.PLATFORMS
     assert "lock" in const.PLATFORMS
     assert "button" in const.PLATFORMS
-    assert const.VERSION == "3.2.8"
+    assert const.VERSION == "3.2.9"
 
 
 def test_konyks_keypad_msp_classified_as_security_not_pet() -> None:

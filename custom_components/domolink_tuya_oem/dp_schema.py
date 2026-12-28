@@ -151,6 +151,12 @@ _FRENCH_DP_LABELS: dict[str, str] = {
     "valve_state": "État vanne",
     "heating_temp": "Température chauffage",
     "level": "Puissance chauffe",
+    "timer_switch": "Programmation",
+    "travel_switch": "Mode Vacances",
+    "cur_mode": "Mode actuel",
+    "travel_time": "Durée vacances",
+    "week_data": "Planning hebdomadaire",
+    "lock_switch": "Verrouillage enfant",
     # Fans / Air Purifiers / Dehumidifiers
     "fan_speed_enum": "Vitesse ventilateur",
     "fan_speed_percent": "Vitesse (%)",

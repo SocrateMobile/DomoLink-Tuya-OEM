@@ -333,6 +333,11 @@ def parse_device_capabilities(dev_data: dict[str, Any], user_overrides: dict[str
     if dev_type == "pet":
         pet_caps = _detect_pet_caps(dps, parsed_dps)
 
+    # Climate / Thermostat / Fil-pilote capabilities
+    climate_caps: dict[str, Any] = {}
+    if dev_type == "climate":
+        climate_caps = _detect_climate_caps(dps, parsed_dps)
+
     return {
         "device_id": dev_id,
         "name": overrides.get("custom_name") or dev_data.get("name") or dev_data.get("custom_name") or f"Appareil {dev_id[:6]}",
@@ -349,6 +354,7 @@ def parse_device_capabilities(dev_data: dict[str, Any], user_overrides: dict[str
         "light_caps": light_caps,
         "camera_caps": camera_caps,
         "pet_caps": pet_caps,
+        "climate_caps": climate_caps,
     }
 
 
@@ -831,4 +837,74 @@ def _detect_pet_caps(dps: dict[str, Any], parsed_dps: dict[str, ParsedDP] | None
         "status_dp": _pick("status", "24") or _pick_by_code("status"),
         "fault_dp": _pick("fault", "22") or _pick_by_code("fault"),
         "history_dp": history_dp,
+    }
+
+
+def _detect_climate_caps(
+    dps: dict[str, Any], parsed_dps: dict[str, ParsedDP] | None = None
+) -> dict[str, Any]:
+    """Detect thermostat / fil-pilote heater DPs across string and numeric DP schemas (e.g. eCosy wk)."""
+    def _pick(*keys: str) -> str | None:
+        for k in keys:
+            if k in dps:
+                return k
+        return None
+
+    def _pick_by_code(*codes: str, writable_only: bool = False) -> str | None:
+        if not parsed_dps:
+            return None
+        targets = {c.lower() for c in codes}
+        for dp_id, pdp in parsed_dps.items():
+            if writable_only and not pdp.writable:
+                continue
+            if (pdp.code or "").lower() in targets:
+                return dp_id
+        return None
+
+    power_dp = _pick_by_code("switch", "power", writable_only=True) or _pick("switch", "1")
+    temp_set_dp = _pick_by_code("temp_set", "target_temperature", "heating_temp", writable_only=True) or _pick("temp_set", "16")
+    temp_cur_dp = _pick_by_code("temp_current", "va_temperature", "current_temperature") or _pick("temp_current", "24")
+    mode_dp = _pick_by_code("mode", "work_mode", writable_only=True) or _pick("mode", "2")
+    cur_mode_dp = _pick_by_code("cur_mode") or _pick("cur_mode", "104")
+    program_dp = _pick_by_code("timer_switch", "program", writable_only=True) or _pick("timer_switch")
+    holiday_dp = _pick_by_code("travel_switch", "holiday_mode", writable_only=True) or _pick("travel_switch")
+    child_lock_dp = _pick_by_code("lock_switch", "child_lock", "lock", writable_only=True) or _pick("child_lock", "lock_switch")
+
+    mode_options: list[str] = []
+    if mode_dp and parsed_dps and mode_dp in parsed_dps and parsed_dps[mode_dp].options:
+        mode_options = [str(o) for o in parsed_dps[mode_dp].options]
+
+    min_temp: float | None = None
+    max_temp: float | None = None
+    temp_step: float | None = None
+    temp_set_scale = 1.0
+    if temp_set_dp and parsed_dps and temp_set_dp in parsed_dps:
+        ts = parsed_dps[temp_set_dp]
+        temp_set_scale = float(ts.scale or 1.0)
+        if ts.min_val is not None:
+            min_temp = round(float(ts.min_val) / temp_set_scale, 1) if temp_set_scale > 1 else float(ts.min_val)
+        if ts.max_val is not None:
+            max_temp = round(float(ts.max_val) / temp_set_scale, 1) if temp_set_scale > 1 else float(ts.max_val)
+        if ts.step is not None:
+            temp_step = round(float(ts.step) / temp_set_scale, 1) if temp_set_scale > 1 else float(ts.step)
+
+    temp_cur_scale = 1.0
+    if temp_cur_dp and parsed_dps and temp_cur_dp in parsed_dps:
+        temp_cur_scale = float(parsed_dps[temp_cur_dp].scale or 1.0)
+
+    return {
+        "power_dp": power_dp,
+        "temp_set_dp": temp_set_dp,
+        "temp_set_scale": temp_set_scale,
+        "temp_current_dp": temp_cur_dp,
+        "temp_current_scale": temp_cur_scale,
+        "min_temp": min_temp,
+        "max_temp": max_temp,
+        "temp_step": temp_step,
+        "mode_dp": mode_dp,
+        "mode_options": mode_options,
+        "cur_mode_dp": cur_mode_dp,
+        "program_dp": program_dp,
+        "holiday_dp": holiday_dp,
+        "child_lock_dp": child_lock_dp,
     }
