@@ -639,12 +639,12 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
             dps[c_key] = cmd["value"]
             if isinstance(dev.get("dps"), dict):
                 dev["dps"][c_key] = cmd["value"]
-            p_code = str((parsed.get(c_key) or {}).get("code") or c_key).lower()
+            p_code = str(getattr(parsed.get(c_key), "code", None) or c_key).lower()
             if p_code == "manual_lock" and cmd["value"] is True:
                 is_lock_cmd = True
                 # Optimistically reflect locked motor state until BLE bridge confirms
                 for dp_id, info in parsed.items():
-                    if str(info.get("code") or dp_id).lower() == "lock_motor_state":
+                    if str(info.code or dp_id).lower() == "lock_motor_state":
                         dps[str(dp_id)] = False
                         if isinstance(dev.get("dps"), dict):
                             dev["dps"][str(dp_id)] = False
