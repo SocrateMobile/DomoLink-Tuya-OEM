@@ -633,18 +633,23 @@ class TuyaOEMDataCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
         dev = self.data[device_id]
         dps = dev.setdefault("dps_status", {})
         parsed = (dev.get("caps") or {}).get("parsed_dps") or {}
+        def _dp_code(dp_obj: Any, fallback: str) -> str:
+            if isinstance(dp_obj, dict):
+                return str(dp_obj.get("code") or fallback).lower()
+            return str(getattr(dp_obj, "code", None) or fallback).lower()
+
         is_lock_cmd = False
         for cmd in commands:
             c_key = str(cmd["code"])
             dps[c_key] = cmd["value"]
             if isinstance(dev.get("dps"), dict):
                 dev["dps"][c_key] = cmd["value"]
-            p_code = str((parsed.get(c_key) or {}).get("code") or c_key).lower()
+            p_code = _dp_code(parsed.get(c_key), c_key)
             if p_code == "manual_lock" and cmd["value"] is True:
                 is_lock_cmd = True
                 # Optimistically reflect locked motor state until BLE bridge confirms
                 for dp_id, info in parsed.items():
-                    if str(info.get("code") or dp_id).lower() == "lock_motor_state":
+                    if _dp_code(info, str(dp_id)) == "lock_motor_state":
                         dps[str(dp_id)] = False
                         if isinstance(dev.get("dps"), dict):
                             dev["dps"][str(dp_id)] = False
