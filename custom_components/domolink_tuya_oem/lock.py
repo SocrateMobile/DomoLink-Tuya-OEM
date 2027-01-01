@@ -19,22 +19,32 @@ _LOGGER = logging.getLogger(__name__)
 LOCK_CATEGORIES = {"jtmspro", "ms", "videolock", "szms"}
 
 
+def _dp_attr(info: Any, attr: str, default: Any = None) -> Any:
+    """Safely read an attribute from either a ParsedDP dataclass or a dict."""
+    if info is None:
+        return default
+    if isinstance(info, dict):
+        return info.get(attr, default)
+    return getattr(info, attr, default)
+
+
 def _find_dp_by_codes(
-    parsed_dps: dict[str, dict[str, Any]],
+    parsed_dps: dict[str, Any],
     codes: tuple[str, ...],
     *,
     writable_only: bool = False,
     dp_type: str | None = None,
-) -> tuple[str | None, dict[str, Any] | None]:
+) -> tuple[str | None, Any]:
     """Locate a DP id and metadata matching any of the given semantic codes."""
     for target in codes:
         for dp_id, info in parsed_dps.items():
-            code = str(info.get("code") or dp_id).lower()
+            code = str(_dp_attr(info, "code") or dp_id).lower()
             if code != target:
                 continue
-            if writable_only and not info.get("writable"):
+            if writable_only and not _dp_attr(info, "writable", False):
                 continue
-            if dp_type and str(info.get("type") or "").lower() != dp_type:
+            info_type = str(_dp_attr(info, "dp_type") or _dp_attr(info, "type") or "").lower()
+            if dp_type and info_type != dp_type:
                 continue
             return str(dp_id), info
     return None, None
@@ -46,7 +56,7 @@ def is_smart_lock_device(dev: dict[str, Any]) -> bool:
     if cat in LOCK_CATEGORIES:
         return True
     parsed = (dev.get("caps") or {}).get("parsed_dps") or {}
-    codes = {str(info.get("code") or k).lower() for k, info in parsed.items()}
+    codes = {str(_dp_attr(info, "code") or k).lower() for k, info in parsed.items()}
     return bool(codes & {"manual_lock", "lock_motor_state", "remote_no_dp_key", "unlock_app"})
 
 
@@ -81,7 +91,7 @@ class DomoLinkTuyaLock(CoordinatorEntity[TuyaOEMDataCoordinator], LockEntity):
     def _dev(self) -> dict[str, Any]:
         return (self.coordinator.data or {}).get(self._device_id, {})
 
-    def _parsed(self) -> dict[str, dict[str, Any]]:
+    def _parsed(self) -> dict[str, Any]:
         return (self._dev().get("caps") or {}).get("parsed_dps") or {}
 
     @property
@@ -107,14 +117,14 @@ class DomoLinkTuyaLock(CoordinatorEntity[TuyaOEMDataCoordinator], LockEntity):
 
         state_dp, state_info = _find_dp_by_codes(parsed, ("lock_motor_state",))
         if state_dp is not None:
-            val = raw_dps.get(state_dp, (state_info or {}).get("value"))
+            val = raw_dps.get(state_dp, _dp_attr(state_info, "value"))
             if isinstance(val, bool):
                 # On Tuya jtmspro/ms locks, lock_motor_state False = locked, True = unlocked
                 return not val
 
         manual_dp, manual_info = _find_dp_by_codes(parsed, ("manual_lock",))
         if manual_dp is not None:
-            val = raw_dps.get(manual_dp, (manual_info or {}).get("value"))
+            val = raw_dps.get(manual_dp, _dp_attr(manual_info, "value"))
             if isinstance(val, bool):
                 return val
 
@@ -127,7 +137,7 @@ class DomoLinkTuyaLock(CoordinatorEntity[TuyaOEMDataCoordinator], LockEntity):
         attrs: dict[str, Any] = {}
         door_dp, door_info = _find_dp_by_codes(parsed, ("closed_opened",))
         if door_dp is not None:
-            attrs["door_state"] = raw_dps.get(door_dp, (door_info or {}).get("value"))
+            attrs["door_state"] = raw_dps.get(door_dp, _dp_attr(door_info, "value"))
         unlock_dp, _ = _find_dp_by_codes(
             parsed, ("unlock_app", "unlock_ble"), writable_only=True, dp_type="bool"
         )
